@@ -50,7 +50,7 @@ static std::wstring g_wndClass = L"UmbraWindow";
 static const wchar_t* kHostClass = L"UmbraContentHost";
 
 enum : UINT { WM_APP_RUN = WM_APP + 1, WM_APP_TRAY = WM_APP + 2, WM_APP_TOR = WM_APP + 3 };
-enum : UINT_PTR { TIMER_SLEEP = 1, TIMER_ENV_RETRY = 2, TIMER_SHOW = 3, TIMER_SAVE = 4, TIMER_CLOSE = 5, TIMER_VAULT = 6, TIMER_CLIP = 7, TIMER_KID = 8, TIMER_LOCK = 9, TIMER_TOR = 10, TIMER_UPDATE = 11, TIMER_IDENTITY = 12, TIMER_SWKICK = 13 };
+enum : UINT_PTR { TIMER_SLEEP = 1, TIMER_ENV_RETRY = 2, TIMER_SHOW = 3, TIMER_SAVE = 4, TIMER_CLOSE = 5, TIMER_VAULT = 6, TIMER_CLIP = 7, TIMER_KID = 8, TIMER_LOCK = 9, TIMER_TOR = 10, TIMER_UPDATE = 11, TIMER_IDENTITY = 12 };
 
 struct Tab {
     int id = 0;
@@ -129,8 +129,6 @@ static ComPtr<ICoreWebView2Environment> g_env;
 static ComPtr<ICoreWebView2Environment> g_ghostEnv;
 static ComPtr<ICoreWebView2Controller> g_chromeCtrl;
 static ComPtr<ICoreWebView2> g_chrome;
-static void NoteStartupLoad();
-static ULONGLONG g_startTabsTick = 0;
 static std::vector<std::unique_ptr<Tab>> g_tabs;
 static int g_activeId = 0, g_nextId = 1, g_envAttempt = 0;
 static bool g_uiReady = false, g_shown = false, g_fullscreen = false, g_f11 = false;
@@ -1019,12 +1017,7 @@ static void ConfigureContent(Tab* t) {
     if (!(TestBare() & 4)) {
     t->wv->AddWebResourceRequestedFilter(L"https://umbra.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
     AddAdFilters(t);
-    {
-        ComPtr<ICoreWebView2_22> w22;
-        if (SUCCEEDED(t->wv.As(&w22)))
-            w22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
-        else t->wv->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT);
-    }
+    if (!(TestBare() & 16)) t->wv->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT);
     t->wv->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* a) {
             ComPtr<ICoreWebView2WebResourceRequest> req; LPWSTR u = nullptr;
@@ -1158,7 +1151,6 @@ static void ConfigureContent(Tab* t) {
         [id](ICoreWebView2* w, ICoreWebView2ContentLoadingEventArgs*) {
             Tab* t = FindTab(id); if (!t) return S_OK;
             LPWSTR v; w->get_Source(&v); std::wstring u = Take(v);
-            if (!t->ghost && StartsWith(u, L"https://")) NoteStartupLoad();
             ComPtr<ICoreWebView2Controller2> c2;
             if (SUCCEEDED(t->ctrl.As(&c2))) {
                 bool ours = StartsWith(u, kOrigin) || u == L"about:blank";
@@ -2040,7 +2032,6 @@ static void CreateChrome() {
             Layout();
             g_chrome->Navigate(kShellUrl);
             OpenStartupTabs();
-            g_startTabsTick = GetTickCount64();
             Mark("startup tabs requested");
             UpdateAdHosts();
             return S_OK;
@@ -2112,27 +2103,6 @@ static void FinishClose() {
     g_tabs.clear();
     if (g_chromeCtrl) g_chromeCtrl->Close();
     DestroyWindow(g_hwnd);
-}
-
-static int g_swKicks = 0;
-static void NoteStartupLoad() {
-    if (!g_startTabsTick || g_swKicks >= 3 || GetTickCount64() - g_startTabsTick > 180000) return;
-    SetTimer(g_hwnd, TIMER_SWKICK, 4000, nullptr);
-}
-static void RestartServiceWorkers() {
-    if (!g_chrome) return;
-    ++g_swKicks;
-    auto chrome = g_chrome;
-    chrome->CallDevToolsProtocolMethod(L"ServiceWorker.enable", L"{}", Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
-        [chrome](HRESULT, LPCWSTR) {
-            chrome->CallDevToolsProtocolMethod(L"ServiceWorker.stopAllWorkers", L"{}", Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
-                [chrome](HRESULT, LPCWSTR) {
-                    Mark("service workers restarted");
-                    chrome->CallDevToolsProtocolMethod(L"ServiceWorker.disable", L"{}", nullptr);
-                    return S_OK;
-                }).Get());
-            return S_OK;
-        }).Get());
 }
 
 static void WipeSiteData(std::function<void()> done) {
@@ -2277,7 +2247,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == TIMER_SLEEP) { SleepIdleTabs(); RelieveMemory(); }
         if (wp == TIMER_KID) { WellTick(); ParentTick(); }
         if (wp == TIMER_IDENTITY) { KillTimer(g_hwnd, TIMER_IDENTITY); IdentityProbe(); }
-        if (wp == TIMER_SWKICK) { KillTimer(g_hwnd, TIMER_SWKICK); RestartServiceWorkers(); }
         if (wp == TIMER_UPDATE) { SetTimer(g_hwnd, TIMER_UPDATE, 6 * 3600 * 1000, nullptr); UpdateCheck(false); }
         else if (wp == TIMER_LOCK) { ParentTick(); LockTick(); }
         else if (wp == TIMER_CLOSE) FinishClose();

@@ -71,10 +71,7 @@ static void AddAdFilters(Tab* t) {
         for (auto& h : k) add(h, !IsYouTubeHost(h));
     }
     if (g_dev && _wgetenv(L"UMBRA_TEST_NO_AD_FILTERS")) return;
-    if (all) w22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-        (COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS)(COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT |
-                                                         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_SHARED_WORKER));
-    else t->wv->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    t->wv->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
 }
 
 static HRESULT AdFilter(int tab, ICoreWebView2WebResourceRequestedEventArgs* a) {
