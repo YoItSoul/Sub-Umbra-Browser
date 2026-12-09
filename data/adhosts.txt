@@ -2405,7 +2405,6 @@ offermatica.com
 offers.gateway-lts450.com
 offers.ltsc-has.com
 offshoregeology.com
-ogads-pa.googleapis.com
 oglasi.posjetnica.com
 ogury.com
 ojrq.net

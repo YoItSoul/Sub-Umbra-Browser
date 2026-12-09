@@ -28,8 +28,11 @@ static std::vector<std::wstring> ParseAdList(const std::string& raw) {
     return out;
 }
 
+static const wchar_t* const kAdNeverBlock[] = {L"ogads-pa.googleapis.com"};
+
 static void SetAdList(std::vector<std::wstring> list) {
     g_adHosts = std::unordered_set<std::wstring>(list.begin(), list.end());
+    for (auto h : kAdNeverBlock) g_adHosts.erase(h);
 }
 
 static void LoadAdHosts() {
