@@ -1,0 +1,30 @@
+[Unit]
+Description=Umbra family sync relay
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/node /srv/apps/umbra-sync/relay.js
+Environment=UMBRA_RELAY_PORT=8840
+Environment=UMBRA_RELAY_DATA=/var/lib/umbra-sync
+Restart=on-failure
+RestartSec=3
+DynamicUser=yes
+StateDirectory=umbra-sync
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

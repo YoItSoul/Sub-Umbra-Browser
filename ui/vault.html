@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Umbra Vault</title>
+<style>
+:root {
+  --accent: {{ACCENT}};
+  --fg: #ececf1; --fg2: #a7a7b4; --fg3: #6d6d7a;
+  --line: rgba(255,255,255,.07); --hover: rgba(255,255,255,.06); --press: rgba(255,255,255,.1);
+  --card: rgba(255,255,255,.035); --field: rgba(0,0,0,.28);
+  --warn: #f0b35a; --bad: #f87171; --good: #4ade80;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: rgba(16,16,21,.62); color: var(--fg); user-select: none; cursor: default;
+  font: 13.5px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+#closeV { position: fixed; top: 12px; right: 12px; z-index: 50; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--fg2); }
+#closeV:hover { background: rgba(255,255,255,.07); color: var(--fg); }
+#closeV .ic { font-size: 12px; }
+body:has(#app:not(.hidden)) #closeV { display: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+input, textarea { font: inherit; color: var(--fg); user-select: text; }
+.ic { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-style: normal; line-height: 1; font-weight: normal; }
+.mono { font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace; letter-spacing: .02em; }
+.hidden { display: none !important; }
+
+.btn { height: 34px; padding: 0 16px; border-radius: 8px; background: var(--hover); border: 1px solid var(--line);
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: background .12s, filter .12s; }
+.btn:hover { background: var(--press); }
+.btn:disabled { opacity: .45; pointer-events: none; }
+.btn.accent { background: var(--accent); color: #0d0d12; font-weight: 600; border-color: transparent; }
+.btn.accent:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--bad); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--fg2); }
+.btn.ghost:hover { background: var(--hover); color: var(--fg); }
+.btn .ic { font-size: 13px; }
+.iconbtn { width: 30px; height: 30px; border-radius: 7px; display: inline-grid; place-items: center; color: var(--fg2); flex: none; }
+.iconbtn:hover { background: var(--hover); color: var(--fg); }
+.iconbtn .ic { font-size: 13px; }
+.link { color: var(--accent); }
+.link:hover { text-decoration: underline; }
+
+.field { display: flex; align-items: center; height: 40px; border-radius: 9px; background: var(--field);
+  border: 1px solid var(--line); padding: 0 6px 0 12px; gap: 4px; transition: border-color .15s, box-shadow .15s; }
+.field:focus-within { border-color: color-mix(in srgb, var(--accent) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.field input, .field textarea { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; height: 100%; }
+textarea.area { width: 100%; min-height: 70px; resize: vertical; border-radius: 9px; background: var(--field); border: 1px solid var(--line);
+  padding: 10px 12px; outline: none; }
+textarea.area:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+label.lab { display: block; font-size: 12px; color: var(--fg2); margin: 14px 0 6px; }
+
+.center { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding: 24px; }
+.glow { position: fixed; inset: 0; pointer-events: none;
+  background: radial-gradient(60vmax 40vmax at 50% -12%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%); }
+.panel { position: relative; width: min(440px, 92vw); }
+.panel.wide { width: min(560px, 92vw); }
+.logo { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 22px;
+  background: linear-gradient(180deg, #707078, #000); color: #fff; font: 600 34px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  padding-bottom: 6px; box-shadow: 0 10px 40px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.18); }
+h1 { font: 600 24px/1.25 "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0 0 8px; letter-spacing: -.01em; }
+h2 { font: 600 17px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0 0 4px; }
+p { margin: 0 0 10px; color: var(--fg2); }
+.fine { font-size: 12px; color: var(--fg3); margin-top: 18px; }
+.actions { display: flex; gap: 10px; align-items: center; margin-top: 20px; flex-wrap: wrap; }
+.err { color: var(--bad); font-size: 12.5px; min-height: 19px; margin-top: 10px; }
+.note { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); margin-top: 14px; }
+.note .ic { font-size: 16px; color: var(--accent); margin-top: 2px; }
+.note.warn .ic { color: var(--warn); }
+.note p { margin: 0; }
+.meter { height: 4px; border-radius: 2px; background: var(--hover); margin-top: 8px; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; border-radius: 2px; transition: width .2s, background .2s; }
+.keyrow { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 4px 4px 12px; border-radius: 9px; background: var(--field); border: 1px solid var(--line); }
+.keyrow .ic { font-size: 14px; color: var(--fg3); flex: none; }
+.keyrow .kt { flex: 1; min-width: 0; font-size: 12.5px; color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keyrow.ok .ic { color: var(--good); }
+.keyrow.ok .kt { color: var(--fg); }
+.keyrow.missing .ic { color: var(--warn); }
+.keyrow .btn { height: 30px; flex: none; }
+.meterlabel { font-size: 11.5px; color: var(--fg3); margin-top: 5px; min-height: 17px; }
+input::-ms-reveal, input::-ms-clear { display: none; }
+.genrow { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.genrow .linkbtn { display: inline-flex; align-items: center; gap: 7px; color: var(--accent); font-size: 12.5px; padding: 5px 8px; margin-left: -8px; border-radius: 7px; }
+.genrow .linkbtn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.genrow .linkbtn .ic { font-size: 12px; }
+.wseg { display: inline-flex; margin-left: auto; padding: 2px; border-radius: 7px; background: var(--field); border: 1px solid var(--line); }
+.wseg button { font-size: 11.5px; color: var(--fg3); padding: 2px 9px; border-radius: 5px; }
+.wseg button.on { background: var(--hover); color: var(--fg); }
+.phrase { margin-top: 10px; padding: 12px 14px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); user-select: text; }
+.phrase ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px 14px; counter-reset: w; }
+.phrase li { counter-increment: w; font: 13.5px/1.4 "Cascadia Mono", Consolas, monospace; color: var(--fg); white-space: nowrap; }
+.phrase li::before { content: counter(w); display: inline-block; width: 22px; color: var(--fg3); font-size: 11px; }
+.phrase small { display: block; color: var(--fg3); font-size: 11.5px; margin-top: 10px; line-height: 1.45; }
+.phrase small b { color: var(--good, #4ade80); font-weight: 600; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(0,0,0,.25); border-top-color: #0d0d12; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.code { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0 6px; user-select: text; }
+.code span { padding: 10px 0; text-align: center; border-radius: 8px; background: var(--field); border: 1px solid var(--line); font-size: 17px; }
+.check { display: flex; gap: 10px; align-items: center; margin-top: 14px; color: var(--fg2); }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+
+#app { position: absolute; inset: 0; display: grid; grid-template-columns: 232px 1fr; }
+#side { padding: 18px 12px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); background: rgba(255,255,255,.015); }
+.brand { display: flex; align-items: center; gap: 11px; padding: 2px 10px 18px; }
+.brand .logo { width: 30px; height: 30px; margin: 0; font-size: 16px; padding-bottom: 3px; box-shadow: 0 4px 14px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.18); }
+.brand b { font: 600 15px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.brand small { display: block; color: var(--fg3); font-size: 11.5px; margin-top: -2px; }
+.nav { height: 36px; border-radius: 8px; display: flex; align-items: center; gap: 11px; padding: 0 10px; color: var(--fg2); width: 100%; text-align: left; }
+.nav .ic { font-size: 14px; width: 16px; text-align: center; }
+.nav span.t { flex: 1; }
+.nav .n { font-size: 11.5px; color: var(--fg3); min-width: 20px; text-align: right; }
+.nav .n.warn { color: var(--warn); }
+.nav .n.bad { color: var(--bad); }
+.nav:hover { background: var(--hover); color: var(--fg); }
+.nav.on { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--fg); }
+.nav.on .ic { color: var(--accent); }
+.sidegap { flex: 1; }
+.sep { height: 1px; background: var(--line); margin: 10px 6px; }
+
+#main { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(300px, 360px); min-width: 0; min-height: 0; }
+#main.nodetail { grid-template-columns: 1fr 0; }
+#listpane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.top { display: flex; gap: 10px; padding: 16px 18px 12px; align-items: center; }
+.top .field { flex: 1; height: 36px; }
+.top .field .ic { color: var(--fg3); font-size: 13px; }
+.health { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 18px 12px; }
+.stat { border-radius: 11px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); text-align: left; transition: border-color .15s, background .15s; }
+.stat:hover { background: var(--hover); }
+.stat.on { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.stat b { display: block; font: 600 22px/1.1 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.stat small { color: var(--fg2); font-size: 12px; }
+.stat.warn b { color: var(--warn); }
+.stat.bad b { color: var(--bad); }
+.stat.ok b { color: var(--good); }
+#list { flex: 1; overflow: auto; padding: 0 10px 14px; }
+.row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 10px; }
+.row:hover { background: var(--hover); }
+.row.sel { background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.av { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; flex: none; font-weight: 600; font-size: 15px; color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); text-transform: uppercase; }
+.row .who { flex: 1; min-width: 0; }
+.row .who b, .row .who small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .who b { font-weight: 600; }
+.row .who small { color: var(--fg2); font-size: 12px; }
+.badges { display: inline-flex; gap: 5px; margin-left: 8px; vertical-align: 1px; }
+.row .who small { display: flex !important; align-items: center; }
+.row .who small .u { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.row .who small .badges { flex: none; }
+.badge { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 6px; border-radius: 8px; line-height: 15px; }
+.badge.reused { color: var(--warn); background: rgba(240,179,90,.12); }
+.badge.due { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.badge.weak { color: var(--bad); background: rgba(248,113,113,.12); }
+.badge.rot { color: var(--good); background: rgba(74,222,128,.12); }
+.badge.leak { color: #fff; background: color-mix(in srgb, var(--bad) 78%, transparent); }
+.age { color: var(--fg3); font-size: 11.5px; flex: none; width: 74px; text-align: right; }
+.empty { text-align: center; color: var(--fg3); padding: 60px 20px; }
+.empty .ic { font-size: 30px; display: block; margin-bottom: 14px; color: var(--fg3); }
+
+#detail { border-left: 1px solid var(--line); overflow: auto; padding: 22px 22px 30px; background: rgba(255,255,255,.012); min-width: 0; }
+#main.nodetail #detail { display: none; }
+.dhead { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.dhead .av { width: 48px; height: 48px; border-radius: 13px; font-size: 21px; }
+.dhead .who { flex: 1; min-width: 0; }
+.dhead h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dhead small { color: var(--fg2); }
+.kv { border-radius: 11px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
+.kv .item { display: flex; align-items: center; gap: 6px; padding: 9px 8px 9px 14px; min-height: 54px; }
+.kv .item + .item { border-top: 1px solid var(--line); }
+.kv .item .v { flex: 1; min-width: 0; }
+.kv .item .v small { display: block; color: var(--fg3); font-size: 11.5px; }
+.kv .item .v div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: text; }
+.sbar { display: flex; gap: 3px; margin-top: 6px; }
+.sbar i { flex: 1; height: 3px; border-radius: 2px; background: var(--hover); }
+.card { margin-top: 14px; border-radius: 11px; padding: 14px; background: var(--card); border: 1px solid var(--line); }
+.card.warn { border-color: rgba(240,179,90,.28); background: rgba(240,179,90,.06); }
+.card.bad { border-color: rgba(248,113,113,.38); background: rgba(248,113,113,.07); }
+.card.bad h3 .ic { color: var(--bad); }
+.card .why { margin: 6px 0 0; }
+.card .why + .why { margin-top: 8px; }
+.leakline { display: flex; align-items: center; gap: 10px; padding: 0 20px 10px; color: var(--fg3); font-size: 12px; }
+.leakline .btn { height: 26px; padding: 0 10px; font-size: 12px; }
+.card.accent { border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.card h3 { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.card h3 .ic { font-size: 14px; }
+.card.warn h3 .ic { color: var(--warn); }
+.card.accent h3 .ic { color: var(--accent); }
+.card p { font-size: 12.5px; margin: 0 0 10px; }
+.card .btn { height: 32px; }
+.hist { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--fg2); font-size: 12.5px; }
+.hist span { flex: 1; }
+.dfoot { display: flex; gap: 8px; margin-top: 18px; }
+
+.sheet { padding: 22px 24px; overflow: auto; }
+.sheet .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.gen { font-size: 19px; padding: 18px; border-radius: 11px; background: var(--field); border: 1px solid var(--line); word-break: break-all; user-select: text; min-height: 64px; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.switchrow { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
+.switch { width: 40px; height: 22px; border-radius: 11px; background: rgba(255,255,255,.12); position: relative; transition: background .15s; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #ddd; transition: transform .15s; }
+.switch.on { background: var(--accent); }
+.switch.on::after { transform: translateX(18px); background: #0d0d12; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 14px; background: var(--hover); font-size: 12.5px; }
+.chip button { width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; font-size: 9px; color: var(--fg2); }
+.chip button:hover { background: var(--press); color: var(--fg); }
+
+#toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  background: #26262e; border: 1px solid var(--line); padding: 9px 16px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  transition: opacity .18s, transform .18s; font-size: 13px; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.1); border-radius: 5px; border: 3px solid transparent; background-clip: padding-box; }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<button id="closeV" title="Back to browsing (Esc)"><span class="ic">&#xE8BB;</span></button>
+
+<div class="center hidden" id="vSetup"><div class="panel">
+  <div class="logo">u</div>
+  <h1>Create your vault</h1>
+  <p>It opens with two things: a <b style="color:var(--fg)">master password</b> you remember and a <b style="color:var(--fg)">key file</b> you keep, ideally on a USB drive. Neither is stored anywhere else.</p>
+  <label class="lab">Master password</label>
+  <div class="field"><input type="password" id="sPw" autocomplete="off" spellcheck="false"><button class="iconbtn eye" data-for="sPw"><span class="ic">&#xE7B3;</span></button></div>
+  <div class="meter"><i id="sMeter"></i></div><div class="meterlabel" id="sMeterLabel"></div>
+  <div id="sGen"></div>
+  <label class="lab">Confirm</label>
+  <div class="field"><input type="password" id="sPw2" autocomplete="off" spellcheck="false"></div>
+  <div class="err" id="sErr"></div>
+  <div class="actions"><button class="btn accent" id="sGo"><span class="ic">&#xE8B7;</span>Choose key file location</button></div>
+  <div class="note"><span class="ic">&#xE946;</span><p>Forget the master password and the vault can't be opened by anyone, including you. Pick a few unrelated words you'll remember.</p></div>
+  <div class="fine">Argon2id (256 MB, 4 passes) · XChaCha20-Poly1305 · Monocypher, open source and independently audited. Nothing leaves this PC.</div>
+</div></div>
+
+<div class="center hidden" id="vUnlock"><div class="panel">
+  <div class="logo">u</div>
+  <h1>Umbra Vault is locked</h1>
+  <p id="uKeyLine">It opens with your key file and your master password.</p>
+  <label class="lab">Key file</label>
+  <div class="keyrow" id="uKey"><span class="ic" id="uKeyIc">&#xE8B7;</span><span class="kt" id="uKeyText">Looking for your key file…</span><button class="btn" id="uKeyPick">Choose…</button></div>
+  <label class="lab">Master password</label>
+  <div class="field"><input type="password" id="uPw" autocomplete="off" spellcheck="false"><button class="iconbtn eye" data-for="uPw"><span class="ic">&#xE7B3;</span></button></div>
+  <div class="err" id="uErr"></div>
+  <div class="note warn hidden" id="uNeedKey"><span class="ic">&#xE88E;</span><div><p id="uNeedKeyText"></p>
+    <div class="actions" style="margin-top:10px"><button class="btn" id="uRetry">Try again</button><button class="btn ghost" id="uBrowse">Browse for key file…</button></div></div></div>
+  <div class="actions"><button class="btn accent" id="uGo">Unlock</button><button class="btn ghost" id="uRecover">Lost your key file?</button></div>
+</div></div>
+
+<div class="center hidden" id="vRecover"><div class="panel">
+  <div class="logo">u</div>
+  <h1>Recover with your code</h1>
+  <p>Enter your master password and the recovery code you wrote down. Umbra will unlock the vault and save a new key file; the old one stops working.</p>
+  <label class="lab">Master password</label>
+  <div class="field"><input type="password" id="rPw" autocomplete="off" spellcheck="false"></div>
+  <label class="lab">Recovery code</label>
+  <div class="field"><input id="rCode" class="mono" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" style="text-transform:uppercase"></div>
+  <div class="err" id="rErr"></div>
+  <div class="actions"><button class="btn accent" id="rGo">Unlock and make a new key file</button><button class="btn ghost" id="rBack">Back</button></div>
+</div></div>
+
+<div class="center hidden" id="vCode"><div class="panel wide">
+  <div class="logo">u</div>
+  <h1 id="cTitle">Write down your recovery code</h1>
+  <p>If you lose the key file, this code plus your master password is the only way back in. Write it on paper and keep it away from the key file. It won't be shown again.</p>
+  <div class="code mono" id="cCode"></div>
+  <div class="note" id="cKeyNote"><span class="ic">&#xE8B7;</span><div><p>Key file saved to <b id="cKeyPath" style="color:var(--fg);word-break:break-all"></b>. A second copy in another safe place is a good idea.</p>
+    <div class="actions" style="margin-top:10px"><button class="btn" id="cBackup">Save a backup copy…</button></div></div></div>
+  <label class="check"><input type="checkbox" id="cOk"> I've written the code down somewhere safe</label>
+  <div class="actions"><button class="btn accent" id="cDone" disabled>Open my vault</button></div>
+</div></div>
+
+<div class="hidden" id="app">
+  <aside id="side">
+    <div class="brand"><div class="logo">u</div><div><b>Umbra Vault</b><small id="sideCount"></small></div></div>
+    <button class="nav on" data-view="all"><span class="ic">&#xE8D7;</span><span class="t">All passwords</span><span class="n" id="nAll"></span></button>
+    <button class="nav" data-view="leaked"><span class="ic">&#xE730;</span><span class="t">Compromised</span><span class="n bad" id="nLeaked"></span></button>
+    <button class="nav" data-view="reused"><span class="ic">&#xE8C8;</span><span class="t">Reused</span><span class="n warn" id="nReused"></span></button>
+    <button class="nav" data-view="due"><span class="ic">&#xE895;</span><span class="t">Due for a change</span><span class="n" id="nDue"></span></button>
+    <button class="nav" data-view="weak"><span class="ic">&#xE7BA;</span><span class="t">Weak</span><span class="n" id="nWeak"></span></button>
+    <div class="sep"></div>
+    <button class="nav" data-view="generator"><span class="ic">&#xE945;</span><span class="t">Generator</span></button>
+    <button class="nav" data-view="security"><span class="ic">&#xEA18;</span><span class="t">Security</span></button>
+    <div class="sidegap"></div>
+    <button class="nav" id="backBtn"><span class="ic">&#xE72B;</span><span class="t">Back to browsing</span></button>
+    <button class="nav" id="lockBtn"><span class="ic">&#xE72E;</span><span class="t">Lock now</span></button>
+  </aside>
+  <section id="main">
+    <div id="listpane">
+      <div class="top">
+        <div class="field"><span class="ic">&#xE721;</span><input id="q" placeholder="Search sites and usernames" spellcheck="false" autocomplete="off"></div>
+        <button class="btn accent" id="addBtn"><span class="ic">&#xE710;</span>Add</button>
+      </div>
+      <div class="health">
+        <button class="stat" data-view="leaked"><b id="hLeaked">0</b><small>Compromised</small></button>
+        <button class="stat" data-view="reused"><b id="hReused">0</b><small>Reused passwords</small></button>
+        <button class="stat" data-view="due"><b id="hDue">0</b><small>Due for a change</small></button>
+        <button class="stat" data-view="weak"><b id="hWeak">0</b><small>Weak passwords</small></button>
+      </div>
+      <div class="leakline" id="leakline"></div>
+      <div id="list"></div>
+    </div>
+    <div id="detail"></div>
+  </section>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const host = window.chrome && window.chrome.webview;
+const send = m => host && host.postMessage(m);
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const icon = (code, cls) => { const s = el("span", "ic" + (cls ? " " + cls : "")); s.innerHTML = code; return s; };
+const btn = (text, cls, fn, ic) => { const b = el("button", "btn " + (cls || "")); if (ic) b.append(icon(ic)); b.append(text); b.onclick = fn; return b; };
+const iconBtn = (ic, title, fn) => { const b = el("button", "iconbtn"); b.title = title; b.append(icon(ic)); b.onclick = fn; return b; };
+
+const S = { state: "none", busy: false, entries: [], never: [], rotateDays: 90, view: "all", sel: null, editing: null, revealed: {}, showCode: false, leak: { on: true, running: false, at: 0, error: "" } };
+
+let toastTimer = 0;
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove("on"), 2600); }
+
+function strength(pw) {
+  if (!pw || pw.length < 8) return 0;
+  if (/password|123456|qwerty|letmein|welcome|admin|iloveyou|monkey|dragon|football|abc123|111111|passw0rd|login/i.test(pw)) return 0;
+  let pool = 0;
+  if (/[a-z]/.test(pw)) pool += 26; if (/[A-Z]/.test(pw)) pool += 26; if (/[0-9]/.test(pw)) pool += 10;
+  if (/[\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/.test(pw)) pool += 33; if (/[^\x00-\x7f]/.test(pw)) pool += 100;
+  let runs = 0; for (let i = 1; i < pw.length; i++) { const d = pw.charCodeAt(i) - pw.charCodeAt(i - 1); if (d >= -1 && d <= 1) runs++; }
+  const distinct = new Set(pw).size;
+  const eff = Math.min(pw.length - runs * .75, distinct * 1.5);
+  const bits = Math.max(0, eff) * Math.log2(Math.max(pool, 2));
+  return bits < 28 ? 0 : bits < 40 ? 1 : bits < 60 ? 2 : bits < 80 ? 3 : 4;
+}
+const SCOL = ["#f87171", "#f87171", "#f0b35a", "#a3e635", "#4ade80"];
+const SLAB = ["Very weak", "Weak", "Fair", "Strong", "Excellent"];
+function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function avatar(site, cls) {
+  const a = el("span", "av" + (cls ? " " + cls : ""), (site || "?").replace(/^www\./, "")[0] || "?");
+  const h = hue(site || "");
+  a.style.background = `linear-gradient(150deg, hsl(${h} 45% 42%), hsl(${(h + 30) % 360} 40% 24%))`;
+  return a;
+}
+function ago(sec) {
+  const d = Math.max(0, Date.now() / 1000 - sec);
+  if (d < 3600) return "just now";
+  if (d < 86400) return Math.floor(d / 3600) + "h ago";
+  const days = Math.floor(d / 86400);
+  if (days < 30) return days + (days === 1 ? " day ago" : " days ago");
+  const mo = Math.floor(days / 30.4);
+  if (mo < 12) return mo + (mo === 1 ? " month ago" : " months ago");
+  const y = Math.floor(days / 365); return y + (y === 1 ? " year ago" : " years ago");
+}
+const phraseHandlers = {};
+function phraseGen(target, fill) {
+  const box = el("div");
+  const row = el("div", "genrow");
+  const go = el("button", "linkbtn"); go.append(icon("&#xE945;"), "Generate a passphrase");
+  const seg = el("div", "wseg"); let words = 10;
+  for (const n of [8, 10, 12]) {
+    const b = el("button", n === words ? "on" : "", n + " words");
+    b.onclick = () => { words = n; seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); };
+    seg.append(b);
+  }
+  row.append(go, seg);
+  const out = el("div", "phrase hidden"); let last = null;
+  go.onclick = () => send({ type: "passphrase", words, target });
+  phraseHandlers[target] = (value, bits) => {
+    last = value; fill(value, bits);
+    out.textContent = "";
+    const ol = el("ol"); for (const w of value.split("-")) ol.append(el("li", null, w));
+    const note = el("small"); note.append("About ", el("b", null, bits + " bits"),
+      " of randomness. Type it with hyphens between the words. Write it on paper and keep it apart from your recovery code; don't save it on this PC.");
+    out.append(ol, note); out.classList.remove("hidden");
+    go.lastChild.textContent = "Generate another";
+  };
+  box.append(row, out);
+  box.check = v => { if (last !== null && v !== last) box.clear(); };
+  box.clear = () => { last = null; out.textContent = ""; out.classList.add("hidden"); go.lastChild.textContent = "Generate a passphrase"; };
+  return box;
+}
+function importCard() {
+  const c = el("div", "card"); const h = el("h3"); h.append(icon("&#xE8B5;"), "Import passwords");
+  c.append(h, el("p", null, "From a CSV export made by Opera, Chrome, Edge, Brave, Firefox or another password manager. In Opera: Settings, Privacy & security, Passwords, the three-dot menu, Export passwords."));
+  c.append(el("p", null, "Matching logins are updated (the old password goes to history). Once imported, the CSV file is overwritten and deleted, because it holds every password in plain text."));
+  if (S.importMsg) { const n = el("div", "note"); n.append(icon("&#xE73E;"), el("p", null, S.importMsg)); c.append(n); }
+  const a = el("div", "actions"); a.append(btn("Choose CSV file…", "accent", () => send({ type: "importCsv" }), "&#xE8E5;"));
+  c.append(a);
+  return c;
+}
+function meter(input, bar, label) {
+  const s = strength(input.value);
+  bar.style.width = input.value ? ((s + 1) * 20) + "%" : "0";
+  bar.style.background = SCOL[s];
+  label.textContent = input.value ? SLAB[s] + (input.value.length < 12 ? " · use at least 12 characters" : "") : "";
+}
+document.addEventListener("click", e => {
+  const eye = e.target.closest(".eye");
+  if (eye) {
+    const i = document.getElementById(eye.dataset.for); i.type = i.type === "password" ? "text" : "password";
+    eye.querySelector(".ic").innerHTML = i.type === "text" ? "&#xED1A;" : "&#xE7B3;";
+  }
+});
+document.addEventListener("contextmenu", e => { if (!e.target.closest("input,textarea")) e.preventDefault(); });
+
+function busyButton(b, on, text) {
+  if (on) { b.dataset.label = b.dataset.label || b.innerHTML; b.disabled = true; b.innerHTML = ""; b.append(el("span", "spinner"), text); }
+  else if (b.dataset.label) { b.disabled = false; b.innerHTML = b.dataset.label; delete b.dataset.label; }
+}
+
+function show(id) {
+  for (const s of ["vSetup", "vUnlock", "vRecover", "vCode", "app"]) $("#" + s).classList.toggle("hidden", s !== id);
+  const f = { vSetup: "#sPw", vUnlock: "#uPw", vRecover: "#rPw", app: "#q" }[id];
+  if (f) setTimeout(() => $(f).focus(), 30);
+}
+function route() {
+  if (S.showCode) return show("vCode");
+  if (S.state === "none") return show("vSetup");
+  if (S.state === "locked") { if ($("#vRecover").classList.contains("hidden")) show("vUnlock"); return; }
+  show("app"); renderApp();
+}
+
+$("#sPw").oninput = () => { meter($("#sPw"), $("#sMeter"), $("#sMeterLabel")); if (window.setupGen) setupGen.check($("#sPw").value); };
+$("#sGo").onclick = () => {
+  const a = $("#sPw").value, b = $("#sPw2").value;
+  $("#sErr").textContent = "";
+  if (a.length < 12 || strength(a) < 3) return $("#sErr").textContent = "Use at least 12 characters that are hard to guess. A few unrelated words works well.";
+  if (a !== b) return $("#sErr").textContent = "The passwords don't match.";
+  send({ type: "create", password: a });
+};
+$("#sPw2").onkeydown = e => { if (e.key === "Enter") $("#sGo").click(); };
+$("#sPw").onkeydown = e => { if (e.key === "Enter") $("#sPw2").focus(); };
+
+$("#uGo").onclick = () => { $("#uErr").textContent = ""; if ($("#uPw").value) send({ type: "unlock", password: $("#uPw").value }); };
+$("#uPw").onkeydown = e => { if (e.key === "Enter") $("#uGo").click(); };
+$("#uRetry").onclick = () => $("#uGo").click();
+$("#uBrowse").onclick = () => $("#uPw").value ? send({ type: "unlockBrowse", password: $("#uPw").value }) : send({ type: "pickKey" });
+$("#uKeyPick").onclick = () => send({ type: "pickKey" });
+setInterval(() => { if (S.state === "locked" && !$("#vUnlock").classList.contains("hidden") && !S.busy) send({ type: "keyStatus" }); }, 3000);
+$("#uRecover").onclick = () => show("vRecover");
+$("#rBack").onclick = () => show("vUnlock");
+$("#rGo").onclick = () => { $("#rErr").textContent = ""; send({ type: "recover", password: $("#rPw").value, code: $("#rCode").value }); };
+$("#rPw").onkeydown = e => { if (e.key === "Enter") $("#rCode").focus(); };
+$("#rCode").onkeydown = e => { if (e.key === "Enter") $("#rGo").click(); };
+
+$("#cOk").onchange = () => $("#cDone").disabled = !$("#cOk").checked;
+$("#cBackup").onclick = () => send({ type: "backupKey" });
+$("#cDone").onclick = () => { S.showCode = false; $("#cCode").textContent = ""; $("#cOk").checked = false; $("#cDone").disabled = true; route(); send({ type: "codeDone" }); };
+
+function setBusy(on) {
+  busyButton($("#sGo"), on, "Securing your vault…");
+  busyButton($("#uGo"), on, "Unlocking…");
+  busyButton($("#rGo"), on, "Unlocking…");
+  if ($("#cmGo")) busyButton($("#cmGo"), on, "Changing…");
+}
+
+const views = {
+  all: () => true,
+  leaked: e => e.compromised,
+  reused: e => e.reused.length > 0,
+  due: e => e.due,
+  weak: e => e.strength <= 1,
+};
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { S.view = b.dataset.view; S.editing = null; if (!views[S.view]) S.sel = null; renderApp(); });
+$("#lockBtn").onclick = () => send({ type: "lock" });
+$("#q").oninput = () => renderList();
+$("#q").onkeydown = e => {
+  const first = $("#list .row");
+  if (e.key === "Enter" && first) { first.click(); $("#list .row.sel")?.focus(); }
+  else if (e.key === "ArrowDown" && first) { e.preventDefault(); first.focus(); }
+};
+$("#addBtn").onclick = () => { S.editing = { id: "", origin: "", username: "", notes: "" }; S.sel = null; if (!views[S.view]) S.view = "all"; renderApp(); };
+
+function renderApp() {
+  const E = S.entries;
+  const n = { all: E.length, leaked: E.filter(views.leaked).length, reused: E.filter(views.reused).length, due: E.filter(views.due).length, weak: E.filter(views.weak).length };
+  $("#nLeaked").textContent = n.leaked || "";
+  $("#nAll").textContent = n.all || ""; $("#nReused").textContent = n.reused || ""; $("#nDue").textContent = n.due || ""; $("#nWeak").textContent = n.weak || "";
+  $("#sideCount").textContent = n.all === 1 ? "1 password" : n.all + " passwords";
+  const stat = (id, v, cls) => { const b = $(id); b.textContent = v; b.parentElement.className = "stat " + (v ? cls : "ok") + (S.view === b.parentElement.dataset.view ? " on" : ""); };
+  stat("#hLeaked", n.leaked, "bad"); stat("#hReused", n.reused, "warn");
+  if (!n.leaked && (!S.leak.on || (!S.leak.at && !E.some(e => e.leaks >= 0)))) { $("#hLeaked").textContent = "–"; $("#hLeaked").parentElement.className = "stat"; }
+  $(".health").classList.toggle("hidden", S.view !== "all");
+  renderLeakLine(); stat("#hDue", n.due, "warn"); stat("#hWeak", n.weak, "bad");
+  document.querySelectorAll(".nav[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === S.view));
+  const listMode = !!views[S.view];
+  $("#listpane").classList.toggle("hidden", !listMode);
+  if (!listMode) {
+    $("#detail").textContent = "";
+    $("#main").classList.add("nodetail");
+    $("#main").style.gridTemplateColumns = "1fr";
+    renderSheet();
+    return;
+  }
+  $("#main").style.gridTemplateColumns = "";
+  $("#sheet")?.remove();
+  renderList();
+  renderDetail();
+}
+
+function renderList() {
+  const q = $("#q").value.trim().toLowerCase();
+  const list = $("#list"); list.textContent = "";
+  const items = S.entries.filter(views[S.view] || views.all)
+    .filter(e => !q || e.site.includes(q) || e.origin.includes(q) || (e.username || "").toLowerCase().includes(q))
+    .sort((a, b) => a.site.localeCompare(b.site) || (a.username || "").localeCompare(b.username || ""));
+  if (!items.length) {
+    const d = el("div", "empty");
+    const msgs = { all: S.entries.length ? "No matches." : "No passwords yet. Sign in to a site and Umbra will offer to save it, or press Add.",
+                   leaked: S.leak.on ? (S.leak.error && !S.leak.at ? S.leak.error : S.leak.at || S.entries.some(e => e.leaks >= 0) ? "No compromised passwords. None of your passwords are in known leaks or site breaches." : "Checking your passwords against known leaks…") : "The leak check is off. Turn it on in Security.",
+                   reused: "No reused passwords. Every account has its own.", due: "Nothing is due for a change.", weak: "No weak passwords." };
+    d.append(icon(S.view === "all" && !S.entries.length ? "&#xE8D7;" : "&#xE73E;"), msgs[S.view]);
+    if (S.view === "all" && !S.entries.length) {
+      const a = el("div", "actions"); a.style.justifyContent = "center";
+      a.append(btn("Import from another browser", "", () => send({ type: "importCsv" }), "&#xE8B5;"));
+      d.append(a);
+    }
+    list.append(d);
+    return;
+  }
+  for (const e of items) {
+    const r = el("div", "row" + (S.sel === e.id ? " sel" : ""));
+    const who = el("div", "who");
+    const line = el("small"); line.append(el("span", "u", e.username || "No username"));
+    const badges = el("span", "badges");
+    if (e.compromised) badges.append(el("span", "badge leak", "COMPROMISED"));
+    if (e.rotating) badges.append(el("span", "badge rot", "CHANGING"));
+    if (e.reused.length) badges.append(el("span", "badge reused", "REUSED"));
+    if (e.due) badges.append(el("span", "badge due", "CHANGE DUE"));
+    if (e.strength <= 1) badges.append(el("span", "badge weak", "WEAK"));
+    line.append(badges); who.append(el("b", null, e.site), line);
+    r.append(avatar(e.site), who, el("span", "age", ago(e.changed)));
+    r.tabIndex = 0;
+    r.onclick = () => { S.sel = e.id; S.editing = null; renderList(); renderDetail(); };
+    r.onkeydown = ev => {
+      if (ev.key === "Enter") r.click();
+      else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); (ev.key === "ArrowDown" ? r.nextElementSibling : r.previousElementSibling)?.focus(); }
+    };
+    list.append(r);
+  }
+}
+
+function renderDetail() {
+  const d = $("#detail"); d.textContent = "";
+  const main = $("#main");
+  if (S.editing) { main.classList.remove("nodetail"); return renderEditor(d); }
+  const e = S.entries.find(x => x.id === S.sel);
+  main.classList.toggle("nodetail", !e);
+  if (!e) return;
+  const head = el("div", "dhead");
+  const who = el("div", "who"); who.append(el("h2", null, e.site), el("small", null, e.origin.replace(/^https:\/\//, "")));
+  head.append(avatar(e.site), who, iconBtn("&#xE8A7;", "Open site", () => send({ type: "open", id: e.id })));
+  d.append(head);
+
+  const kv = el("div", "kv");
+  const user = el("div", "item"); const uv = el("div", "v"); uv.append(el("small", null, "Username"), el("div", null, e.username || "No username"));
+  user.append(uv);
+  if (e.username) user.append(iconBtn("&#xE8C8;", "Copy username", () => { send({ type: "copy", id: e.id, what: "username" }); toast("Username copied. Clears in 30 seconds."); }));
+  const pw = el("div", "item"); const pv = el("div", "v");
+  const shown = S.revealed[e.id];
+  const val = el("div", "mono", shown != null ? shown : "••••••••••••••");
+  const bar = el("div", "sbar"); for (let i = 0; i < 4; i++) { const t = el("i"); if (i < Math.max(1, e.strength)) t.style.background = SCOL[e.strength]; bar.append(t); }
+  pv.append(el("small", null, "Password · " + SLAB[e.strength]), val, bar);
+  pw.append(pv,
+    iconBtn(shown != null ? "&#xED1A;" : "&#xE7B3;", shown != null ? "Hide" : "Reveal", () => {
+      if (shown != null) { delete S.revealed[e.id]; renderDetail(); } else send({ type: "reveal", id: e.id });
+    }),
+    iconBtn("&#xE8C8;", "Copy password", () => send({ type: "copy", id: e.id, what: "password" })));
+  kv.append(user, pw);
+  d.append(kv);
+  const meta = el("p", null, "Changed " + ago(e.changed) + (e.history ? ` · ${e.history} previous` : ""));
+  meta.style.cssText = "font-size:12px;color:var(--fg3);margin:8px 2px 0";
+  d.append(meta);
+
+  if (e.compromised) d.append(leakCard(e));
+  if (e.reused.length && !e.compromised) {
+    const c = el("div", "card warn");
+    const h = el("h3"); h.append(icon("&#xE7BA;"), "Reused password");
+    c.append(h, el("p", null, "The same password is used on " + e.reused.join(", ") + ". If one of these sites leaks it, the others are exposed too."));
+    c.append(btn("Change it on " + e.site, "accent", () => send({ type: "rotate", id: e.id }), "&#xE895;"));
+    d.append(c);
+  } else if (e.rotating) {
+    const c = el("div", "card accent");
+    const h = el("h3"); h.append(icon("&#xE895;"), "Change in progress");
+    c.append(h, el("p", null, "Finish on the site's change-password page: press the key button in the address bar to fill the new password, then submit. Umbra saves it automatically."));
+    d.append(c);
+  } else if (!e.compromised) {
+    const c = el("div", "card" + (e.due ? " accent" : ""));
+    const h = el("h3"); h.append(icon("&#xE895;"), e.due ? "Time for a new password" : "Change password");
+    c.append(h, el("p", null, "Opens " + e.site + "'s change-password page with a new unique password ready to fill. The old one stays in history."));
+    c.append(btn("Change password", e.due ? "accent" : "", () => send({ type: "rotate", id: e.id }), "&#xE895;"));
+    d.append(c);
+  }
+  if (e.notes) { const c = el("div", "card"); const h = el("h3", null, "Notes"); const p = el("p", null, e.notes); p.style.whiteSpace = "pre-wrap"; p.style.userSelect = "text"; c.append(h, p); d.append(c); }
+  if (e.history) {
+    const c = el("div", "card"); c.append(el("h3", null, "Previous passwords"));
+    for (let i = 0; i < e.history; i++) {
+      const r = el("div", "hist"); r.append(el("span", null, i === 0 ? "Most recent" : `${i + 1} changes ago`),
+        iconBtn("&#xE8C8;", "Copy", () => send({ type: "copy", id: e.id, what: "old", index: i })));
+      c.append(r);
+    }
+    d.append(c);
+  }
+  const foot = el("div", "dfoot");
+  foot.append(btn("Edit", "", () => { S.editing = { id: e.id, origin: e.origin.replace(/^https:\/\//, ""), username: e.username, notes: e.notes }; renderDetail(); }, "&#xE70F;"),
+              btn("Delete", "ghost danger", () => {
+                if (foot.dataset.confirm) { send({ type: "delete", id: e.id }); S.sel = null; toast("Deleted " + e.site + (e.username ? " (" + e.username + ")" : "")); return; }
+                foot.dataset.confirm = "1"; foot.lastChild.lastChild.textContent = "Press again to delete, with its history";
+                setTimeout(() => { if (foot.isConnected && foot.dataset.confirm) { delete foot.dataset.confirm; foot.lastChild.lastChild.textContent = "Delete"; } }, 4000);
+              }, "&#xE74D;"));
+  d.append(foot);
+}
+
+function fmtDay(sec) { return new Date(sec * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }); }
+function leakStatusText() {
+  const L = S.leak;
+  if (L.running) return "Checking now…";
+  if (L.error) return L.error;
+  return L.at ? "Last checked " + ago(L.at) + ". Checked again every week and whenever a password changes." : "Not checked yet.";
+}
+function renderLeakLine() {
+  const line = $("#leakline"); line.textContent = "";
+  line.classList.toggle("hidden", S.view !== "leaked" || !S.leak.on);
+  if (S.view !== "leaked" || !S.leak.on) return;
+  line.append(el("span", null, leakStatusText()), btn("Check now", "ghost", () => send({ type: "leakCheckNow" })));
+}
+function leakCard(e) {
+  const c = el("div", "card bad");
+  const h = el("h3"); h.append(icon("&#xE730;"), "Compromised password");
+  c.append(h);
+  const why = t => c.append(el("p", "why", t));
+  if (e.leaks > 0) why(`This password has appeared ${e.leaks.toLocaleString()} ${e.leaks === 1 ? "time" : "times"} in known data leaks. Attackers try leaked passwords on every site, so every login that uses it is at risk.`);
+  if (e.breach) {
+    why(`${e.breach.title} had a data breach on ${fmtDay(e.breach.date)} that exposed passwords. ` +
+        (e.breach.known ? "This password was set before then." : "Umbra can't tell whether this password is older than that."));
+  }
+  if (e.via.length) why("The same password is used on " + e.via.join(", ") + (e.via.length === 1 ? ", which is compromised." : ", which are compromised."));
+  const a = el("div", "actions");
+  a.append(btn("Change it on " + e.site, "accent", () => send({ type: "rotate", id: e.id }), "&#xE895;"));
+  if (e.breach && !e.breach.known) a.append(btn("I changed it after that", "ghost", () => send({ type: "leakOk", id: e.id, breach: e.breach.name })));
+  c.append(a);
+  return c;
+}
+
+function renderEditor(d) {
+  const ed = S.editing;
+  const h = el("h2", null, ed.id ? "Edit login" : "Add a login"); d.append(h);
+  const mk = (label, id, value, attrs = {}) => {
+    d.append(el("label", "lab", label));
+    const f = el("div", "field"); const i = el("input"); i.id = id; i.value = value || ""; i.spellcheck = false; i.autocomplete = "off";
+    Object.assign(i, attrs); f.append(i); d.append(f); return f;
+  };
+  mk("Site", "eSite", ed.origin, { placeholder: "example.com" });
+  mk("Username or email", "eUser", ed.username);
+  const pf = mk("Password", "ePw", "", { type: "password", placeholder: ed.id ? "Leave empty to keep the current one" : "" });
+  const pin = pf.querySelector("input");
+  pin.className = "mono";
+  const eye = iconBtn("&#xE7B3;", "Show", () => { pin.type = pin.type === "password" ? "text" : "password"; eye.firstChild.innerHTML = pin.type === "text" ? "&#xED1A;" : "&#xE7B3;"; });
+  pf.append(eye, iconBtn("&#xE945;", "Generate a strong unique password", () => { S.genTarget = "ePw"; send({ type: "generate", length: 24, symbols: true }); }));
+  const m = el("div", "meter"), mi = el("i"); m.append(mi); const ml = el("div", "meterlabel");
+  d.append(m, ml);
+  pin.oninput = () => meter(pin, mi, ml);
+  d.append(el("label", "lab", "Notes"));
+  const ta = el("textarea", "area"); ta.id = "eNotes"; ta.value = ed.notes || ""; d.append(ta);
+  const err = el("div", "err"); err.id = "eErr"; d.append(err);
+  const a = el("div", "actions");
+  const save = () => send({ type: "save", id: ed.id, origin: $("#eSite").value, username: $("#eUser").value, password: pin.value, notes: ta.value });
+  a.append(btn("Save", "accent", save), btn("Cancel", "ghost", () => { S.editing = null; renderDetail(); }));
+  d.append(a);
+  for (const i of d.querySelectorAll("input")) i.addEventListener("keydown", ev => { if (ev.key === "Enter") save(); });
+  ed.dirty = () => $("#eSite").value !== (ed.origin || "") || $("#eUser").value !== (ed.username || "") || pin.value !== "" || ta.value !== (ed.notes || "");
+  setTimeout(() => $(ed.id ? "#ePw" : "#eSite").focus(), 20);
+}
+
+function renderSheet() {
+  let sh = $("#sheet");
+  if (!sh) { sh = el("div", "sheet"); sh.id = "sheet"; $("#main").append(sh); }
+  sh.textContent = "";
+  const wrap = el("div"); wrap.style.maxWidth = "620px"; sh.append(wrap);
+  if (S.view === "generator") {
+    wrap.append(el("h1", null, "Password generator"), el("p", null, "Every password Umbra makes is random and checked against your vault, so it is never a duplicate."));
+    const out = el("div", "gen mono", S.generated || ""); out.id = "genOut";
+    const len = el("input"); len.type = "range"; len.min = 12; len.max = 64; len.value = S.genLen || 24;
+    const lenLab = el("label", "lab", "Length: " + len.value);
+    const sym = el("button", "switch" + (S.genSym !== false ? " on" : ""));
+    const regen = () => { S.genTarget = "sheet"; send({ type: "generate", length: Number(len.value), symbols: S.genSym !== false }); };
+    len.oninput = () => { S.genLen = Number(len.value); lenLab.textContent = "Length: " + len.value; };
+    len.onchange = regen;
+    sym.onclick = () => { S.genSym = S.genSym === false; sym.classList.toggle("on", S.genSym !== false); regen(); };
+    const sr = el("div", "switchrow"); sr.append(el("span", null, "Include symbols"), sym);
+    const a = el("div", "actions");
+    a.append(btn("Generate", "accent", regen, "&#xE72C;"), btn("Copy", "", () => { if (S.generated) send({ type: "copyValue", value: S.generated }); }, "&#xE8C8;"));
+    wrap.append(out, lenLab, len, sr, a);
+    if (!S.generated) regen();
+  } else {
+    wrap.append(el("h1", null, "Security"));
+    const enc = el("div", "card"); const eh = el("h3"); eh.append(icon("&#xE72E;"), "How your vault is protected");
+    enc.append(eh, el("p", null, "Unlocking needs your master password (stretched with Argon2id: 256 MB of memory, 4 passes) and your key file (256 random bits). Data is sealed with XChaCha20-Poly1305 by Monocypher, open-source and independently audited. No Windows security features hold your keys, and every algorithm is symmetric, so quantum attacks on RSA and elliptic curves do not apply. Copied passwords skip clipboard history and clear after 30 seconds, and the vault can be hidden from screenshots and screen recording (Settings, Passwords)."));
+    wrap.append(enc);
+
+    wrap.append(importCard());
+
+    const lk = el("div", "card"); const lh = el("h3"); lh.append(icon("&#xE730;"), "Leak check");
+    const lsw = el("button", "switch" + (S.leak.on ? " on" : ""));
+    lsw.onclick = () => send({ type: "leakSetting", on: !S.leak.on });
+    const lrow = el("div", "switchrow"); lrow.append(el("span", null, "Check saved passwords against known leaks"), lsw);
+    lk.append(lh, el("p", null, "Each password is compared with the Pwned Passwords list of passwords seen in data leaks. Only the first 5 characters of the password's SHA-1 hash leave this PC; the match is made here, so the service never learns your password. The list of site breaches is downloaded whole, so it never learns which sites you use either. A password found on one login counts as compromised on every login that uses it."), lrow);
+    if (S.leak.on) lk.append(el("p", null, leakStatusText()), btn("Check now", "", () => send({ type: "leakCheckNow" }), "&#xE72C;"));
+    wrap.append(lk);
+
+    const ck = el("div", "card"); const kh = el("h3"); kh.append(icon("&#xE8B7;"), "Key file");
+    ck.append(kh, el("p", null, S.keyHint ? "Last used from " + S.keyHint + ". Keep a second copy somewhere safe, separate from your recovery code." : "Keep a second copy somewhere safe."));
+    ck.append(btn("Save a backup copy…", "", () => send({ type: "backupKey" })));
+    wrap.append(ck);
+
+    const cm = el("div", "card"); const mh = el("h3"); mh.append(icon("&#xE8AC;"), "Change master password");
+    cm.append(mh, el("p", null, "Needs your key file. You'll get a new recovery code; the old one stops working."));
+    const f1 = el("div", "field"), i1 = el("input"); i1.type = "password"; i1.placeholder = "Current master password"; f1.append(i1);
+    const f2 = el("div", "field"), i2 = el("input"); i2.type = "password"; i2.placeholder = "New master password"; f2.append(i2);
+    const f3 = el("div", "field"), i3 = el("input"); i3.type = "password"; i3.placeholder = "Confirm new password"; f3.append(i3);
+    [f1, f2, f3].forEach(f => f.style.marginTop = "8px");
+    const m = el("div", "meter"), mi = el("i"); m.append(mi); const ml = el("div", "meterlabel");
+    i2.oninput = () => { meter(i2, mi, ml); gen.check(i2.value); };
+    const err = el("div", "err"); err.id = "cmErr";
+    const go = btn("Change password", "accent", () => {
+      err.textContent = "";
+      if (i2.value !== i3.value) return err.textContent = "The new passwords don't match.";
+      if (i2.value.length < 12 || strength(i2.value) < 3) return err.textContent = "Use at least 12 characters that are hard to guess.";
+      S.cmPending = true;
+      send({ type: "changeMaster", current: i1.value, next: i2.value }); i1.value = "";
+    });
+    for (const i of [i1, i2, i3]) i.onkeydown = ev => { if (ev.key === "Enter") go.click(); };
+    go.id = "cmGo";
+    const gen = phraseGen("change", (v, bits) => {
+      i2.value = i3.value = v; i2.type = i3.type = "text"; meter(i2, mi, ml);
+    });
+    cm.append(f1, f2, m, ml, gen, f3, err, go);
+    wrap.append(cm);
+
+    const nv = el("div", "card"); const nh = el("h3"); nh.append(icon("&#xE8F8;"), "Never offer to save on");
+    nv.append(nh);
+    if (!S.never.length) nv.append(el("p", null, "No sites."));
+    else { const chips = el("div", "chips"); for (const s of S.never) { const c = el("span", "chip", s); const x = el("button", "ic"); x.innerHTML = "&#xE8BB;"; x.onclick = () => send({ type: "unnever", site: s }); c.append(x); chips.append(c); } nv.append(chips); }
+    wrap.append(nv);
+  }
+}
+
+host && host.addEventListener("message", ev => {
+  const m = ev.data;
+  switch (m.type) {
+    case "vault": {
+      const was = S.state;
+      S.state = m.state; S.busy = m.busy; S.keyHint = m.keyHint;
+      setBusy(m.busy);
+      if (m.state !== "unlocked") { S.entries = []; S.revealed = {}; S.generated = ""; S.sel = null; S.editing = null; }
+      if (was !== m.state || m.state !== "unlocked") {
+        if (m.state === "locked" && was === "unlocked") { $("#uPw").value = ""; $("#uErr").textContent = ""; $("#uNeedKey").classList.add("hidden"); }
+        route();
+      }
+      if (m.state === "unlocked") { $("#uPw").value = ""; $("#rPw").value = ""; $("#rCode").value = ""; $("#sPw").value = ""; $("#sPw2").value = ""; }
+      break;
+    }
+    case "entries":
+      S.entries = m.entries; S.never = m.never; S.rotateDays = m.rotateDays; S.leak = m.leakCheck || S.leak;
+      if (S.sel && !S.entries.some(e => e.id === S.sel)) S.sel = null;
+      if (S.state === "unlocked" && !S.showCode) renderApp();
+      break;
+    case "error": {
+      const target = !$("#vSetup").classList.contains("hidden") ? "#sErr" : !$("#vRecover").classList.contains("hidden") ? "#rErr"
+                   : !$("#vUnlock").classList.contains("hidden") ? "#uErr" : S.editing && $("#eErr") ? "#eErr" : S.cmPending && $("#cmErr") ? "#cmErr" : null;
+      S.cmPending = false;
+      if (target) $(target).textContent = m.text; else toast(m.text);
+      if (target === "#uErr") $("#uNeedKey").classList.add("hidden");
+      break;
+    }
+    case "keyStatus": {
+      const row = $("#uKey");
+      row.classList.toggle("ok", m.found); row.classList.toggle("missing", !m.found);
+      $("#uKeyIc").innerHTML = m.found ? "&#xE73E;" : "&#xE7BA;";
+      $("#uKeyText").textContent = m.found ? m.path : "Not found. Plug in the drive it's on, or choose it.";
+      $("#uKeyText").title = m.found ? m.path : "";
+      $("#uKeyPick").textContent = m.found ? "Change…" : "Choose…";
+      if (m.found) { $("#uNeedKey").classList.add("hidden"); if ($("#uErr").textContent.includes("key file")) $("#uErr").textContent = ""; }
+      break;
+    }
+    case "needKey":
+      $("#uNeedKeyText").textContent = m.text; $("#uNeedKey").classList.remove("hidden"); $("#uErr").textContent = "";
+      break;
+    case "toast": toast(m.text); break;
+    case "show": if (S.state === "unlocked") { S.view = m.view; S.editing = null; renderApp(); } break;
+    case "imported":
+      S.importMsg = m.text; toast(m.text);
+      if (S.view !== "security") { S.view = "all"; S.sel = null; } renderApp();
+      break;
+    case "recovery": {
+      S.showCode = true;
+      const box = $("#cCode"); box.textContent = "";
+      for (const g of m.code.split("-")) box.append(el("span", null, g));
+      $("#cTitle").textContent = m.changed ? "Your new recovery code" : "Write down your recovery code";
+      $("#cKeyNote").classList.toggle("hidden", !m.keyPath);
+      $("#cKeyPath").textContent = m.keyPath || "";
+      show("vCode");
+      break;
+    }
+    case "revealed":
+      S.revealed[m.id] = m.value; renderDetail();
+      setTimeout(() => { if (S.revealed[m.id] === m.value) { delete S.revealed[m.id]; if (S.sel === m.id) renderDetail(); } }, 20000);
+      break;
+    case "passphrase": { const h = phraseHandlers[m.target]; if (h) h(m.value, m.bits); m.value = ""; break; }
+    case "generated":
+      if (S.genTarget === "ePw" && $("#ePw")) { const i = $("#ePw"); i.value = m.value; i.type = "text"; i.dispatchEvent(new Event("input")); }
+      else { S.generated = m.value; const o = $("#genOut"); if (o) o.textContent = m.value; }
+      break;
+    case "saved":
+      if (m.ok) { S.editing = null; S.sel = m.id; toast("Saved"); }
+      else if ($("#eErr")) $("#eErr").textContent = "Couldn't write the vault file. Your changes are still here; try again.";
+      break;
+  }
+});
+
+window.addEventListener("blur", () => { if (Object.keys(S.revealed).length) { S.revealed = {}; if (S.state === "unlocked") renderDetail(); } });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (S.editing) {
+      if (S.editing.dirty && S.editing.dirty() && !S.editing.warned) { S.editing.warned = true; $("#eErr").textContent = "Press Escape again to discard your changes."; return; }
+      S.editing = null; renderDetail();
+    }
+    else if (document.activeElement === $("#q") && $("#q").value) { $("#q").value = ""; renderList(); }
+    else if (!$("#vRecover").classList.contains("hidden")) show("vUnlock");
+    else if (!S.showCode) send({ type: "close" });
+  }
+  if (e.ctrlKey && e.key.toLowerCase() === "f" && S.state === "unlocked") { e.preventDefault(); $("#q").focus(); }
+});
+var setupGen = phraseGen("setup", v => {
+  $("#sPw").value = $("#sPw2").value = v; $("#sPw").type = $("#sPw2").type = "text";
+  $('.eye[data-for="sPw"] .ic').innerHTML = "&#xED1A;";
+  $("#sPw").dispatchEvent(new Event("input"));
+});
+$("#sGen").append(setupGen);
+$("#closeV").onclick = $("#backBtn").onclick = () => send({ type: "close" });
+send({ type: "ready" });
+</script>
+</body>
+</html>

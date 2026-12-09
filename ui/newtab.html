@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>New tab</title>
+<style>
+:root { --accent: {{ACCENT}}; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #111116; color: #ececf1; overflow: hidden;
+  font: 14px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  display: grid; place-items: center;
+}
+.glow {
+  position: fixed; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(60vmax 40vmax at 50% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(40vmax 30vmax at 85% 110%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+}
+main { position: relative; width: min(640px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 28px; margin-top: -8vh; }
+.clock { font: 200 76px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -1px; color: #f4f4f8; }
+.date { margin-top: -18px; color: #8a8a98; font-size: 14px; letter-spacing: .3px; }
+form { width: 100%; position: relative; }
+input {
+  width: 100%; height: 52px; border-radius: 26px; padding: 0 22px 0 52px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); color: #ececf1;
+  font: 15px "Segoe UI Variable Text", "Segoe UI", sans-serif; outline: none;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
+  box-shadow: 0 10px 40px rgba(0,0,0,.25);
+}
+input::placeholder { color: #6f6f7c; }
+input:hover { background: rgba(255,255,255,.07); }
+input:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: rgba(255,255,255,.07);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent), 0 10px 40px rgba(0,0,0,.3); }
+.tiles { width: min(760px, 90vw); display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; }
+.tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 10px 14px; border-radius: 18px; text-decoration: none; color: #ececf1;
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); transition: background-color .15s, transform .15s, border-color .15s; }
+.tile:hover, .tile:focus-visible { background: rgba(255,255,255,.08); border-color: color-mix(in srgb, var(--accent) 50%, transparent); transform: translateY(-2px); outline: none; }
+.mono { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font: 600 24px "Segoe UI Variable Display", "Segoe UI", sans-serif; color: #fff;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 85%, #fff 15%), color-mix(in srgb, var(--accent) 55%, #000 45%)); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.tile span { font-size: 13px; text-align: center; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.empty { color: #8a8a98; text-align: center; line-height: 1.6; }
+body.kid main { margin-top: 0; }
+body.kid .tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+body.kid .tile { width: 152px; }
+body.kid .tile { padding: 22px 12px 16px; gap: 12px; }
+body.kid .mono { width: 76px; height: 76px; border-radius: 22px; font-size: 32px; }
+body.kid .tile span { font-size: 15px; font-weight: 600; }
+.mono.pic { background: #fff; padding: 9px; box-sizing: border-box; }
+.mono.pic img { width: 100%; height: 100%; object-fit: contain; border-radius: 12px; }
+.mono.pic.video { padding: 0; background: #000; overflow: hidden; }
+.mono.pic.video img { object-fit: cover; border-radius: 0; }
+body.kid .mono.pic.video { width: 128px; }
+body.kid { overflow: auto; padding: 6vh 0; }
+body.ghost .glow { background:
+    radial-gradient(60vmax 40vmax at 50% -10%, rgba(124,108,240,.26), transparent 70%),
+    radial-gradient(40vmax 30vmax at 85% 110%, rgba(124,108,240,.12), transparent 70%); }
+.gnote { display: none; width: 100%; gap: 14px; align-items: flex-start; padding: 16px 18px; border-radius: 16px;
+  background: rgba(124,108,240,.09); border: 1px solid rgba(157,140,255,.18); color: #b8b2d4; font-size: 13px; line-height: 1.55; }
+.gnote svg { width: 26px; height: 26px; flex: none; color: #d6ccff; margin-top: 2px; }
+.gnote b { display: block; color: #ece8ff; font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+body.ghost .gnote { display: flex; }
+.gnote ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.gnote li { display: flex; gap: 8px; align-items: baseline; }
+.gnote li::before { content: "\E73E"; font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; color: #b9a8ff; flex: none; }
+.gnote li.con::before { content: "\E7BA"; color: #8b8b96; }
+.mag { position: absolute; left: 20px; top: 50%; transform: translateY(-50%); color: #6f6f7c;
+  font: 15px "Segoe Fluent Icons", "Segoe MDL2 Assets"; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<main>
+  <div class="clock" id="clock"></div>
+  <div class="date" id="date"></div>
+  <form id="f" autocomplete="off">
+    <span class="mag">&#xE721;</span>
+    <input id="q" placeholder="Search or enter address" spellcheck="false">
+  </form>
+  <div class="gnote">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6a5 5 0 0 0-5 5v7.6l1.65-1.15L6.3 14.2 8 13.05l1.7 1.15 1.65-1.15L13 14.2V6.6a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><circle cx="6.15" cy="7" r=".95" fill="currentColor"/><circle cx="9.85" cy="7" r=".95" fill="currentColor"/></svg>
+    <div><b>Ghost tab through Tor</b>
+      <ul>
+        <li>Nothing kept: no history, cookies, logins or cache once the last ghost tab closes</li>
+        <li>Sites see a Tor address, never yours</li>
+        <li>Your network and internet provider can't see which sites you visit</li>
+        <li>Links and pop-ups from here stay ghost tabs</li>
+        <li class="con">Your history shows when you used ghost tabs, never what you opened</li>
+        <li class="con">Pages load slower, and some sites block Tor</li>
+        <li class="con">Programs that record your screen can still see it</li>
+      </ul>
+    </div>
+  </div>
+</main>
+<script>
+const KID = {{KIDSITES}}, KIDSEARCH = {{KIDSEARCH}};
+if (/[?&]ghost(&|$)/.test(location.search)) { document.body.classList.add("ghost"); document.title = "Ghost tab"; }
+if (KID) {
+  document.body.classList.add("kid");
+  if (!KIDSEARCH) document.getElementById("f").remove();
+  else if (KIDSEARCH === "kiddle") document.getElementById("q").placeholder = "Search with Kiddle";
+  const grid = document.createElement("nav"); grid.className = "tiles"; grid.setAttribute("aria-label", "Approved sites");
+  for (const t of KID) {
+    const a = document.createElement("a"); a.className = "tile"; a.href = t.url;
+    const m = document.createElement("div"); m.className = "mono"; m.setAttribute("aria-hidden", "true");
+    const letter = () => {
+      m.className = "mono"; m.textContent = (t.name.replace(/^[^A-Za-z0-9]+/, "")[0] || "?").toUpperCase();
+      let h = 0; for (const c of t.name) h = (h * 31 + c.charCodeAt(0)) % 360;
+      m.style.background = `linear-gradient(160deg, hsl(${h} 70% 62%), hsl(${(h + 30) % 360} 60% 38%))`;
+    };
+    if (t.icon) {
+      const img = document.createElement("img"); img.alt = ""; img.src = t.icon; img.onerror = letter;
+      m.className = "mono pic" + (t.icon.startsWith("data:image/jpeg") ? " video" : ""); m.append(img);
+    } else letter();
+    const n = document.createElement("span"); n.textContent = t.name;
+    a.append(m, n); grid.append(a);
+  }
+  if (!KID.length) { grid.className = "empty"; grid.textContent = "No sites yet. Ask a parent to approve some."; }
+  document.querySelector("main").append(grid);
+}
+const clock = document.getElementById("clock"), date = document.getElementById("date");
+function tick() {
+  const d = new Date();
+  clock.textContent = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  date.textContent = d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+}
+tick(); setInterval(tick, 1000);
+document.getElementById("f").addEventListener("submit", e => {
+  e.preventDefault();
+  const q = document.getElementById("q").value.trim();
+  if (q) location.href = "https://umbra.invalid/search?q=" + encodeURIComponent(q);
+});
+</script>
+</body>
+</html>

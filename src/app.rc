@@ -1,0 +1,42 @@
+#include <winres.h>
+#include "resource.h"
+#include "version.h"
+
+IDI_APP      ICON    "../assets/umbra.ico"
+IDR_SHELL    RCDATA  "../obj/pack/shell.html.lz"
+IDR_NEWTAB   RCDATA  "../obj/pack/newtab.html.lz"
+IDR_INSECURE RCDATA  "../obj/pack/insecure.html.lz"
+IDR_VAULT    RCDATA  "../obj/pack/vault.html.lz"
+IDR_WORDS    RCDATA  "../obj/pack/wordlist.txt.lz"
+IDR_ADHOSTS  RCDATA  "../obj/pack/adhosts.txt.lz"
+1            RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION UMBRA_VER_MAJOR,UMBRA_VER_MINOR,UMBRA_VER_PATCH,0
+ PRODUCTVERSION UMBRA_VER_MAJOR,UMBRA_VER_MINOR,UMBRA_VER_PATCH,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Studio Black"
+            VALUE "FileDescription", "Sub Umbra Browser"
+            VALUE "InternalName", "Umbra"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Studio Black"
+            VALUE "ProductName", "Umbra"
+            VALUE "Comments", "A web browser built on Microsoft Edge WebView2."
+            VALUE "FileVersion", UMBRA_VERSION_STR
+            VALUE "ProductVersion", UMBRA_VERSION_STR
+            VALUE "OriginalFilename", "Umbra.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

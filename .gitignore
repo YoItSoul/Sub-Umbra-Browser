@@ -1,0 +1,9 @@
+/bin/
+/obj/
+*.pdb
+
+/deps/webview2/
+
+/deps/tor/tor.exe
+
+/TODO.md

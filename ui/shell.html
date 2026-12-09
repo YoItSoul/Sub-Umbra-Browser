@@ -1,0 +1,2557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Umbra</title>
+<style>
+:root {
+  --accent: #8b7cff;
+  --fg: #ececf1;
+  --fg2: #a7a7b4;
+  --fg3: #6f6f7c;
+  --line: rgba(255,255,255,.07);
+  --hover: rgba(255,255,255,.06);
+  --press: rgba(255,255,255,.10);
+  --bar: rgba(255,255,255,.045);
+  --field: rgba(0,0,0,.22);
+  --strip: 40px;
+  --toolbar: 46px;
+  --drawer: 372px;
+  --info: 0px;
+  --bm: 0px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+body {
+  font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--fg); user-select: none; -webkit-font-smoothing: antialiased;
+}
+body.solid { background: #111116; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; outline: none; }
+.ic { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-size: 12px; line-height: 1; font-weight: normal; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+#strip {
+  position: absolute; left: 0; right: 0; top: 0; height: var(--strip);
+  display: flex; align-items: flex-end; app-region: drag;
+}
+#tabs { display: flex; align-items: flex-end; min-width: 0; height: 100%; padding: 0 0 0 8px; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#tabs::-webkit-scrollbar { display: none; }
+.tab {
+  app-region: no-drag; position: relative; height: 34px; width: 236px; flex: 0 1 auto; min-width: 40px;
+  display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px;
+  border-radius: 9px 9px 0 0; color: var(--fg2);
+  transition: background-color .12s, color .12s;
+  container-type: inline-size;
+}
+.tab::before {
+  content: ""; position: absolute; inset: 4px 2px 4px 2px; border-radius: 8px; background: transparent;
+  transition: background-color .12s; z-index: -1;
+}
+.tab:hover::before { background: var(--hover); }
+.tab + .tab::after {
+  content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 1px; background: var(--line);
+}
+.tab.active { background: var(--bar); color: var(--fg); z-index: 2; }
+.tab.active::before { display: none; }
+.tab.active::after, .tab.active + .tab::after { display: none; }
+.tab.active .corner { position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none; }
+.tab.active .corner.l { left: -10px; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--bar) 10px); }
+.tab.active .corner.r { right: -10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--bar) 10px); }
+.tab .corner { display: none; }
+.tab.active .corner { display: block; }
+.tab.sleeping .fav, .tab.sleeping .title { opacity: .5; }
+.tab.dragging { z-index: 5; transition: none; }
+.fav { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+.fav img { width: 16px; height: 16px; border-radius: 3px; }
+.fav .ic { font-size: 13px; color: var(--fg3); }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.12); border-top-color: var(--accent);
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; font-size: 12.5px;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent); }
+.tab button { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; flex: none; color: var(--fg2); }
+.tab button:hover { background: var(--press); color: var(--fg); }
+.tab .x { font-size: 9px; opacity: 0; }
+.tab:hover .x, .tab.active .x { opacity: 1; }
+.tab .audio { display: none; font-size: 12px; }
+.tab.audio .audio, .tab.muted .audio { display: grid; }
+.tab.muted .audio { color: var(--accent); }
+@container (max-width: 84px) {
+  .title, .audio { display: none !important; }
+  .tab:not(.active) .x { display: none; }
+  .tab { justify-content: center; }
+}
+@container (max-width: 52px) {
+  .tab.active .fav { display: none; }
+}
+#newtab {
+  app-region: no-drag; width: 30px; height: 30px; margin: 0 0 2px 4px; border-radius: 8px;
+  display: grid; place-items: center; flex: none; color: var(--fg2); align-self: center; margin-top: 4px;
+}
+#newtab:hover { background: var(--hover); color: var(--fg); }
+#ghosttab { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none; color: var(--fg2);
+  align-self: center; margin-top: 4px; }
+#ghosttab:hover { background: var(--hover); color: #d6ccff; }
+body.kid #ghosttab { display: none; }
+.ghostico { width: 15px; height: 15px; display: block; }
+.tab.ghosttab { color: #b9aee6; }
+.tab.ghosttab.active { background: color-mix(in srgb, #7c6cf0 16%, var(--bar)); color: #e4ddff; }
+.tab.ghosttab.active .corner.l { background: radial-gradient(circle at 0 0, transparent 9.5px, color-mix(in srgb, #7c6cf0 16%, var(--bar)) 10px); }
+.tab.ghosttab.active .corner.r { background: radial-gradient(circle at 100% 0, transparent 9.5px, color-mix(in srgb, #7c6cf0 16%, var(--bar)) 10px); }
+.tab .gmark { display: none; color: #c9bdff; flex: none; }
+.tab.ghosttab .gmark { display: block; }
+.tab .gmark .ghostico { width: 13px; height: 13px; }
+#ghostchip { display: none; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; margin-left: 4px; border-radius: 11px; flex: none;
+  background: color-mix(in srgb, #7c6cf0 22%, transparent); color: #ddd4ff; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+#ghostchip .ghostico { width: 13px; height: 13px; }
+body.ghostmode #ghostchip { display: flex; }
+body.ghostmode #toolbar { background: color-mix(in srgb, #7c6cf0 16%, var(--bar)); }
+body.ghostmode #omni { box-shadow: inset 0 0 0 1px #9d8cff40; }
+.histlist { display: flex; flex-direction: column; gap: 2px; }
+.histday { font-size: 11.5px; color: var(--fg3); font-weight: 600; margin: 10px 0 2px 8px; text-transform: uppercase; letter-spacing: .05em; }
+.histrow { display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 8px; padding: 5px 4px 5px 8px; border-radius: 8px; }
+.histrow:hover { background: var(--hover); }
+.histrow .ht { color: var(--fg3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.histrow .hm { min-width: 0; text-align: left; }
+.histrow .hm b { display: block; font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.histrow .hm small { display: block; color: var(--fg3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.histrow .x { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--fg3); font-size: 9px; opacity: 0; }
+.histrow:hover .x { opacity: 1; } .histrow .x:hover { background: var(--hover); color: var(--fg); }
+.histrow.ghostrec { background: color-mix(in srgb, #7c6cf0 9%, transparent); }
+.histrow.ghostrec .hm b { color: #d6ccff; display: flex; align-items: center; gap: 6px; }
+.histlock { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
+.histlock .lh { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.histlock .lh .ic { color: var(--fg2); }
+.histlock small { color: var(--fg3); font-size: 12px; line-height: 1.45; }
+.row2 { display: flex; flex-wrap: wrap; gap: 8px; }
+.histsearch { width: 100%; margin: 4px 0 2px; }
+#newtab .ic { font-size: 13px; }
+#dragspace { flex: 1 1 0; min-width: 48px; height: 100%; }
+#winctl { display: flex; align-self: flex-start; app-region: no-drag; }
+#winctl button { width: 46px; height: 32px; display: grid; place-items: center; color: var(--fg2); transition: background-color .1s; }
+#winctl button .ic { font-size: 10px; }
+#winctl button:hover { background: var(--hover); color: var(--fg); }
+#winctl button:active { background: var(--press); }
+#winctl #wclose:hover { background: #c42b1c; color: #fff; }
+#winctl #wclose:active { background: #b22a1b; }
+body.max #winctl button { height: 34px; }
+
+#toolbar {
+  position: absolute; left: 0; right: 0; top: var(--strip); height: var(--toolbar);
+  display: flex; align-items: center; gap: 2px; padding: 0 8px; background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+.tb { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; color: var(--fg2); flex: none; }
+.tb .ic { font-size: 14px; }
+.tb:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.tb:active:not(:disabled) { background: var(--press); }
+.tb:disabled { opacity: .35; }
+.tb.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#omni {
+  flex: 1; min-width: 0; height: 34px; margin: 0 6px; position: relative;
+  display: flex; align-items: center; border-radius: 17px; background: var(--field);
+  border: 1px solid transparent; transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+#omni:hover { background: rgba(0,0,0,.28); }
+#omni.focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: rgba(0,0,0,.34);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+#sec { width: 34px; display: grid; place-items: center; color: var(--fg3); flex: none; font-size: 12px; }
+#sec.warn { color: #f0b35a; }
+#kidbtn { position: relative; width: auto; min-width: 34px; padding: 0 8px; gap: 6px; display: flex; align-items: center; }
+#kidbtn .kidlabel { display: none; font-size: 12px; font-weight: 600; }
+#kidbtn.on { color: #0f2a1a; background: #7ee2a8; }
+#kidbtn.on .kidlabel { display: inline; }
+#kidbtn .badge { position: absolute; top: 3px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #f0565c; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
+body.kid #vaultbtn, body.kid #keybtn { display: none !important; }
+body.kid #omni { box-shadow: inset 0 0 0 1px #7ee2a855; }
+body:not(.kid) #home { display: none; }
+body.kid #home { color: #7ee2a8; }
+.kidcard { padding: 12px 14px !important; display: flex; flex-direction: column; gap: 10px; }
+.kidcard > small.muted, .kidlist small.muted { color: var(--fg3); font-size: 12px; line-height: 1.45; }
+.kidhero { display: flex; gap: 12px; align-items: center; }
+.kidhero .ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: #7ee2a822; color: #7ee2a8; font-size: 18px; flex: none; }
+.kidhero b { display: block; font-size: 14px; } .kidhero small { color: var(--fg3); font-size: 12px; }
+.kidform { display: flex; flex-wrap: wrap; gap: 8px; } .kidform input { flex: 1 1 160px; min-width: 0; }
+.kidbarform { display: flex; gap: 6px; } .kidbarform input { width: 150px; height: 28px; }
+.kidbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.kidmsg { font-size: 12px; color: #f0a35a; } .kidmsg.ok { color: #7ee2a8; }
+.famstatus { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim, #9a9aa3); }
+.famstatus .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b6b74; flex: none; }
+.famstatus .dot.ok { background: #7ee2a8; } .famstatus .dot.off { background: #f0a35a; }
+.famdevs { display: flex; flex-direction: column; gap: 2px; }
+.famdev { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line, #2a2a33); font-size: 13px; }
+.famdev:last-child { border-bottom: 0; }
+.famdev small { color: var(--dim, #9a9aa3); }
+.faminvite { border: 1px solid var(--line, #2a2a33); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.faminvite code { font: 600 19px/1.3 "Cascadia Mono", Consolas, monospace; letter-spacing: 0.04em; white-space: nowrap; user-select: all; color: var(--fg, #ececf1); }
+.famhead { font-size: 13px; font-weight: 600; margin-top: 6px; }
+.kidopts .row { padding: 8px 0 !important; border: 0 !important; }
+.kidlist { display: flex; flex-direction: column; gap: 4px; }
+.kidrow { text-align: left; padding: 7px 8px; border-radius: 8px; width: 100%; }
+.kidrow:hover { background: var(--hover); }
+.kidrow .kt b { display: block; font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kidrow .kt small { color: var(--fg3); font-size: 11.5px; }
+.kidalert { border: 1px solid var(--line, #2a2a33); border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; }
+.kidalert.new { border-color: #f0a35a88; } .kidalert.shown { border-color: #f0565c; }
+.kidalert .kah b { display: block; font-size: 12px; font-weight: 600; word-break: break-all; } .kidalert .kah small { color: var(--fg3); font-size: 11px; }
+.kidalert ul { margin: 0; padding-left: 16px; } .kidalert li span { display: block; font-size: 12px; }
+.kidalert li small { display: block; color: #b9b3ff; font-size: 11.5px; word-break: break-all; }
+.kidalert .btn { align-self: flex-start; }
+.kidalert.ask { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.kidalert.done { opacity: .6; }
+.kidalert .kidbtns .btn { align-self: auto; }
+.starter { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.starter button { text-align: left; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line, #2a2a33); display: flex; gap: 9px; align-items: flex-start; }
+.starter button:hover { background: var(--hover); }
+.starter button.on { border-color: color-mix(in srgb, var(--accent) 65%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.starter .tick { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--fg3); flex: none; margin-top: 1px; display: grid; place-items: center; font: 9px "Segoe Fluent Icons", "Segoe MDL2 Assets"; color: transparent; }
+.starter button.on .tick { background: var(--accent); border-color: var(--accent); color: #fff; }
+.starter b { display: block; font-size: 12.5px; font-weight: 600; } .starter small { display: block; color: var(--fg3); font-size: 11.5px; line-height: 1.35; }
+.acctsteps { margin: 0; padding-left: 18px; color: var(--fg2); font-size: 12.5px; line-height: 1.55; }
+.acctsteps li { margin: 2px 0; }
+.acctok { color: #7ee2a8; font-size: 12.5px; }
+body.locked #winctl { display: none; }
+.usageday { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
+.usageday .uh { display: flex; justify-content: space-between; font-size: 12.5px; } .usageday .uh span { color: var(--fg2); font-variant-numeric: tabular-nums; }
+.usageday .ubar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.07); overflow: hidden; }
+.usageday .ubar span { display: block; height: 100%; background: #7ee2a8; border-radius: 3px; }
+.usageday small { color: var(--fg3); font-size: 11.5px; }
+.kidchange summary { cursor: default; color: var(--fg2); font-size: 12px; margin-bottom: 8px; }
+.kidchange .btn.danger { margin-top: 8px; }
+#sec { cursor: default; border-radius: 13px; height: 26px; margin-left: 4px; width: 28px; }
+#sec:hover { background: var(--hover); color: var(--fg); }
+.section.site h2 { display: flex; align-items: baseline; gap: 8px; }
+.section.site h2 .sitehost { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--fg); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.permlbl { display: grid !important; grid-template-columns: 22px 1fr; align-items: center; column-gap: 8px; }
+.permlbl .ic { font-size: 14px; color: var(--fg2); grid-row: span 2; }
+.permlbl small { grid-column: 2; }
+.seg.small { flex: none; }
+.seg.small button { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
+.permsite { display: flex; align-items: center; gap: 8px; padding: 8px 0 0; }
+.permsite .ps { flex: 1; min-width: 0; }
+.permsite .ps b { display: block; font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.permsite .ps small { display: block; color: var(--fg3); font-size: 11.5px; }
+.permsite .x { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--fg3); flex: none; }
+.permsite .x:hover { background: var(--hover); color: var(--fg); }
+#addr {
+  flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--fg);
+  font: 13.5px "Segoe UI Variable Text", "Segoe UI", sans-serif; padding: 0 14px 0 0; user-select: text;
+}
+#addr::placeholder { color: var(--fg3); }
+#addr::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+#pretty {
+  position: absolute; left: 34px; right: 14px; top: 0; bottom: 0; display: flex; align-items: center;
+  pointer-events: none; white-space: nowrap; overflow: hidden; font-size: 13.5px; color: var(--fg3);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+}
+#pretty .host { color: var(--fg); }
+#omni.focus #pretty, #omni.empty #pretty { display: none; }
+body.hasbm { --bm: 32px; }
+#bmbar { position: absolute; left: 0; right: 0; top: calc(var(--strip) + var(--toolbar)); height: var(--bm); display: none;
+  align-items: center; gap: 2px; padding: 0 8px; background: var(--bar); border-bottom: 1px solid var(--line);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+body.hasbm #bmbar { display: flex; }
+#bmbar .bm { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 9px 0 6px; border-radius: 6px; flex: none;
+  max-width: 190px; color: var(--fg2); font-size: 12.5px; white-space: nowrap; }
+#bmbar .bm:hover { background: var(--hover); color: var(--fg); }
+#bmbar .bm:active { background: var(--press); }
+#bmbar .bm .t { overflow: hidden; text-overflow: ellipsis; }
+#bmbar .bm .av { width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; flex: none;
+  font-size: 9.5px; font-weight: 700; color: #fff; text-transform: uppercase; }
+#bmbar .bm .ic { font-size: 13px; color: var(--fg3); flex: none; }
+#bmbar .bm.folder .ic.f { color: color-mix(in srgb, var(--accent) 75%, #fff); }
+#bmbar .bm .chev { font-size: 9px; margin-left: -2px; }
+#bmbar .crumb { color: var(--fg); font-weight: 600; }
+#bmbar .crumb .ic { color: var(--fg2); font-size: 11px; }
+#bmbar .sep { width: 1px; height: 16px; background: var(--line); margin: 0 6px; flex: none; }
+#bmbar .bm.on { background: var(--hover); color: var(--fg); }
+#starbtn { display: none; width: 28px; height: 28px; margin-right: 3px; border-radius: 14px; place-items: center; flex: none; color: var(--fg3); }
+#starbtn .ic { font-size: 13px; }
+#starbtn:hover { background: var(--hover); color: var(--fg); }
+#starbtn.on { color: var(--accent); }
+body.canstar #starbtn { display: grid; }
+#infobar input.bmname { height: 30px; width: 240px; border-radius: 8px; background: var(--field); color: var(--fg); border: 1px solid var(--line);
+  padding: 0 10px; font: inherit; font-size: 12.5px; outline: none; }
+#infobar input.bmname:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+#infobar .btn.danger { color: #f87171; }
+.imports { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+#vaultbtn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+#zoomchip { display: none; height: 24px; padding: 0 8px; margin-right: 4px; border-radius: 12px; font-size: 11.5px; color: var(--fg2);
+  background: rgba(255,255,255,.07); border: 1px solid var(--line); flex: none; }
+#zoomchip.on { display: block; }
+#zoomchip:hover { color: var(--fg); background: rgba(255,255,255,.12); }
+#dlbtn[hidden] { display: none; }
+#keybtn { display: none; width: 28px; height: 28px; margin-right: 3px; border-radius: 14px; place-items: center; flex: none; color: var(--fg2); }
+#keybtn .ic { font-size: 13px; }
+#keybtn:hover { background: var(--hover); color: var(--fg); }
+#keybtn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+body.haspw #keybtn { display: grid; }
+
+#omni:not(.focus):not(.empty) #addr { color: transparent; }
+#progress {
+  position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; opacity: 0; transition: opacity .2s;
+}
+#progress.on { opacity: 1; }
+#progress::before {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 30%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: sweep 1.1s ease-in-out infinite;
+}
+@keyframes sweep { from { left: -30%; } to { left: 100%; } }
+#gear .ic { transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+body.drawer #gear .ic { transform: rotate(60deg); }
+
+#viewport { position: absolute; left: 0; right: 0; top: calc(var(--strip) + var(--toolbar) + var(--bm) + var(--info)); bottom: 0; }
+body.info { --info: 48px; }
+body.info.tallbar { --info: 132px; }
+body.tallbar #infobar { height: 132px; align-items: center; }
+#infobar .ghostmsg { flex: 1; min-width: 0; white-space: normal; display: flex; flex-direction: column; gap: 6px; }
+#infobar .ghostmsg b { font-size: 13.5px; }
+.ghostfeat { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 24px; max-width: 860px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--fg2); }
+.ghostfeat li { display: flex; gap: 7px; align-items: baseline; }
+.ghostfeat li::before { content: "\E73E"; font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-size: 10px; color: #b9a8ff; flex: none; }
+.ghostfeat li.con::before { content: "\E7BA"; color: var(--fg3, #8b8b96); }
+.lbl .ghostfeat { grid-template-columns: 1fr; margin-top: 8px; }
+#infobar .ghostmsg small { font-size: 11.5px; color: var(--fg3, #8b8b96); }
+
+#infobar {
+  position: absolute; left: 0; right: 0; top: calc(var(--strip) + var(--toolbar) + var(--bm)); height: 48px;
+  display: none; align-items: center; gap: 12px; padding: 0 10px 0 16px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 6%, transparent));
+  border-bottom: 1px solid var(--line);
+}
+#infobar { overflow-x: auto; scrollbar-width: none; }
+#infobar > * { flex-shrink: 0; }
+#infobar > .msg { flex-shrink: 1; min-width: 120px; }
+#infobar > .x { position: sticky; right: 0; background: color-mix(in srgb, var(--accent) 8%, var(--bar)); border-radius: 8px; }
+body.info #infobar { display: flex; animation: infoin .22s cubic-bezier(.2,.8,.2,1); }
+body.drawer #infobar { right: var(--drawer); }
+@keyframes infoin { from { opacity: 0; transform: translateY(-6px); } }
+#infobar .key { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none;
+  background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); font-size: 14px; }
+#infobar .msg { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#infobar .msg b { font-weight: 600; }
+#infobar .msg small { color: var(--fg2); margin-left: 6px; }
+#infobar .btn { height: 30px; }
+#infobar .ghost { background: transparent; border-color: transparent; color: var(--fg2); }
+#infobar .ghost:hover { background: var(--hover); color: var(--fg); }
+#infobar .msg small.warn { color: #f0b35a; }
+#infobar .acct { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#infobar .acct::before { content: "\E77B"; font: 12px "Segoe Fluent Icons", "Segoe MDL2 Assets"; margin-right: 7px; color: var(--accent); }
+#infobar .x { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--fg3); flex: none; }
+#infobar .x:hover { background: var(--hover); color: var(--fg); }
+#infobar select.pick { height: 30px; border-radius: 8px; background: var(--field); color: var(--fg); border: 1px solid var(--line); padding: 0 8px; font: inherit; font-size: 12.5px; max-width: 220px; }
+#infobar label.chk { display: flex; align-items: center; gap: 7px; color: var(--fg2); font-size: 12.5px; white-space: nowrap; margin-right: 4px; }
+#infobar label.chk input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.vaultrow { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.vaultrow .btn { flex: none; }
+.vaultrow .mark { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex: none; font-size: 17px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 30%, #2a2a33), #141419); color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.vaultrow .lbl { flex: 1; min-width: 0; }
+.vaultrow .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--fg3); vertical-align: 1px; }
+.vaultrow .dot.on { background: #4ade80; box-shadow: 0 0 8px #4ade8099; }
+body.drawer #viewport { right: var(--drawer); }
+body.fullscreen #strip, body.fullscreen #toolbar, body.fullscreen #bmbar { display: none; }
+
+#drawer {
+  position: absolute; right: 0; top: calc(var(--strip) + var(--toolbar)); bottom: 0; width: var(--drawer);
+  background: var(--bar); border-left: 1px solid var(--line);
+  display: flex; flex-direction: column;
+  opacity: 0; transform: translateX(16px); pointer-events: none; visibility: hidden;
+  transition: opacity .18s ease, transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s .22s;
+}
+body.drawer #drawer { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s; }
+#drawer header { display: flex; align-items: center; gap: 10px; padding: 16px 16px 8px 20px; }
+#drawer header h1 { font: 600 18px "Segoe UI Variable Display", "Segoe UI", sans-serif; margin: 0; flex: 1; letter-spacing: .1px; }
+#setfind { position: relative; margin: 2px 16px 4px 20px; }
+#setfind .ic { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--fg3); pointer-events: none; }
+#setq { width: 100%; box-sizing: border-box; height: 34px; padding: 0 12px 0 34px; border-radius: 8px; border: 1px solid var(--line);
+  background: rgba(255,255,255,.04); color: var(--fg); font: inherit; outline: none; }
+#setq:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: rgba(255,255,255,.06); }
+#setq::-webkit-search-cancel-button { filter: invert(.7); }
+#scroll [hidden], #setfind[hidden] { display: none !important; }
+.row.off > :not(.lbl) { opacity: .45; pointer-events: none; }
+.range { display: flex; align-items: center; gap: 10px; flex: none; }
+.range small { width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.range input { -webkit-appearance: none; appearance: none; width: 150px; height: 4px; border-radius: 2px; margin: 0; cursor: pointer;
+  background: linear-gradient(90deg, var(--accent) var(--p, 100%), rgba(255,255,255,.14) var(--p, 100%)); }
+.range input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.range input:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.nomatch { color: var(--fg3); text-align: center; padding: 28px 8px; }
+#scroll { flex: 1; overflow-y: auto; padding: 4px 12px 24px 16px; scrollbar-gutter: stable; }
+#scroll::-webkit-scrollbar { width: 8px; }
+#scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 4px; border: 2px solid transparent; background-clip: padding-box; }
+#scroll::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.2); }
+.section { margin-top: 18px; }
+.section > h2 { font-size: 11.5px; font-weight: 600; color: var(--fg3); text-transform: uppercase; letter-spacing: .8px; margin: 0 4px 8px; }
+.card { background: rgba(255,255,255,.035); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 52px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row.col { flex-direction: column; align-items: stretch; gap: 8px; }
+.row .lbl { flex: 1; min-width: 0; }
+.row .lbl b { font-weight: 500; display: block; }
+.row .lbl small { color: var(--fg3); font-size: 11.5px; display: block; margin-top: 2px; }
+.badge { font-size: 10px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 4px; padding: 0 4px; margin-left: 6px; font-weight: 600; vertical-align: 1px; }
+.switch { width: 40px; height: 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,.35); position: relative; flex: none; transition: all .15s; }
+.switch::after { content: ""; position: absolute; width: 12px; height: 12px; left: 3px; top: 3px; border-radius: 50%; background: var(--fg2); transition: all .18s cubic-bezier(.2,.8,.2,1); }
+.switch.on { background: var(--accent); border-color: var(--accent); }
+.switch.on::after { left: 23px; background: #0d0d12; }
+.switch:hover::after { transform: scale(1.12); }
+.seg { display: flex; background: rgba(0,0,0,.25); border-radius: 8px; padding: 3px; gap: 2px; }
+.seg button { flex: 1; height: 28px; border-radius: 6px; color: var(--fg2); font-size: 12.5px; white-space: nowrap; padding: 0 6px; }
+.seg button:hover { color: var(--fg); background: var(--hover); }
+.seg button.on { background: rgba(255,255,255,.1); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+select, input.text {
+  font: inherit; color: var(--fg); background: rgba(0,0,0,.25); border: 1px solid var(--line); border-radius: 7px;
+  height: 32px; padding: 0 10px; outline: none; min-width: 0; user-select: text;
+}
+select:focus, input.text:focus { border-color: var(--accent); }
+select { padding-right: 6px; }
+.swatches { display: flex; gap: 8px; align-items: center; }
+.sw { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+.sw.on { border-color: var(--fg); }
+.sw.custom { position: relative; overflow: hidden; background: conic-gradient(#f87171, #fbbf24, #4ade80, #22d3ee, #818cf8, #e879f9, #f87171); }
+.sw.custom input { position: absolute; inset: -6px; opacity: 0; }
+.btn { height: 32px; padding: 0 14px; border-radius: 7px; background: rgba(255,255,255,.08); border: 1px solid var(--line); white-space: nowrap; }
+.btn:hover { background: rgba(255,255,255,.12); }
+.btn.accent { background: var(--accent); color: #0d0d12; font-weight: 600; border-color: transparent; }
+.btn.accent:hover { filter: brightness(1.08); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); font-size: 12px; }
+.chip button { width: 18px; height: 18px; border-radius: 9px; font-size: 8px; display: grid; place-items: center; color: var(--fg2); }
+.chip button:hover { background: rgba(255,255,255,.12); color: var(--fg); }
+.keepadd { display: flex; gap: 8px; margin-top: 10px; }
+.keepadd input { flex: 1; }
+.keepadd .btn { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.btn.danger:hover { background: rgba(196,43,28,.35); border-color: rgba(196,43,28,.6); }
+#restartBar { display: none; margin: 4px 4px 0; padding: 10px 12px; border-radius: 10px; align-items: center; gap: 10px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+#restartBar.on { display: flex; }
+#restartBar span { flex: 1; font-size: 12.5px; }
+.diag { width: 100%; border-collapse: collapse; font-size: 12px; }
+.diag td { padding: 5px 0; border-top: 1px solid var(--line); }
+.diag tr:first-child td { border-top: 0; }
+.diag td:last-child { text-align: right; white-space: nowrap; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.hw { background: #4ade80; } .sw2 { background: #fbbf24; } .no { background: #6f6f7c; }
+.kbd { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 12px; color: var(--fg2); }
+.kbd kbd { font: 11px "Cascadia Mono", Consolas, monospace; color: var(--fg); background: rgba(255,255,255,.07);
+  border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; white-space: nowrap; justify-self: start; }
+#toast {
+  position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 8px); opacity: 0; pointer-events: none;
+  background: rgba(40,40,52,.96); border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; font-size: 12.5px;
+  transition: all .2s; max-width: calc(100% - 40px); width: max-content; text-align: center; line-height: 1.4; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+}
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+#ptoast {
+  position: fixed; z-index: 60; left: 50%; top: calc(var(--strip) + 6px); transform: translate(-50%, -6px); opacity: 0; pointer-events: none;
+  max-width: min(640px, calc(100vw - 160px)); width: max-content; padding: 7px 16px; border-radius: 10px; font-size: 12.5px; line-height: 1.4; text-align: center;
+  background: color-mix(in srgb, var(--accent) 22%, #23232d); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); transition: opacity .2s, transform .2s;
+}
+#ptoast.on { opacity: 1; transform: translate(-50%, 0); }
+body.fullscreen #ptoast { display: none; }
+.muted { color: var(--fg3); }
+a { color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+<div id="ptoast" role="status"></div>
+<div id="strip">
+  <div id="tabs"></div>
+  <button id="newtab" title="New tab (Ctrl+T)"><span class="ic">&#xE710;</span></button>
+  <button id="ghosttab" title="New ghost tab (Ctrl+Shift+N)"><svg class="ghostico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6a5 5 0 0 0-5 5v7.6l1.65-1.15L6.3 14.2 8 13.05l1.7 1.15 1.65-1.15L13 14.2V6.6a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.15" cy="7" r=".95" fill="currentColor"/><circle cx="9.85" cy="7" r=".95" fill="currentColor"/></svg></button>
+  <div id="dragspace"></div>
+  <div id="winctl">
+    <button id="wmin" title="Minimize"><span class="ic">&#xE921;</span></button>
+    <button id="wmax" title="Maximize"><span class="ic">&#xE922;</span></button>
+    <button id="wclose" title="Close"><span class="ic">&#xE8BB;</span></button>
+  </div>
+</div>
+
+<div id="toolbar">
+  <button class="tb" id="back" title="Back (Alt+Left)" disabled><span class="ic">&#xE72B;</span></button>
+  <button class="tb" id="fwd" title="Forward (Alt+Right)" disabled><span class="ic">&#xE72A;</span></button>
+  <button class="tb" id="reload" title="Reload (F5)"><span class="ic">&#xE72C;</span></button>
+  <button class="tb" id="home" title="Home: your sites"><span class="ic">&#xE80F;</span></button>
+  <div id="omni" class="empty">
+    <span id="ghostchip"><svg class="ghostico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6a5 5 0 0 0-5 5v7.6l1.65-1.15L6.3 14.2 8 13.05l1.7 1.15 1.65-1.15L13 14.2V6.6a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.15" cy="7" r=".95" fill="currentColor"/><circle cx="9.85" cy="7" r=".95" fill="currentColor"/></svg><span class="gtxt">Ghost</span></span>
+    <span id="sec" class="ic">&#xE721;</span>
+    <input id="addr" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
+    <div id="pretty"></div>
+    <button id="zoomchip" title="Zoom. Click to reset to 100% (Ctrl+0)"></button>
+    <button id="starbtn" title="Bookmark this page (Ctrl+D)"><span class="ic">&#xE734;</span></button>
+    <button id="keybtn" title="Passwords"><span class="ic">&#xE8D7;</span></button>
+  </div>
+  <button class="tb" id="kidbtn" title="Switch to kid mode" style="display:none"><span class="ic">&#xE716;</span><span class="kidlabel">Kid mode</span><span class="badge" style="display:none"></span></button>
+  <button class="tb" id="dlbtn" title="Downloads (Ctrl+J)" hidden><span class="ic">&#xE896;</span></button>
+  <button class="tb" id="vaultbtn" title="Umbra Vault"><span class="ic">&#xE72E;</span></button>
+  <button class="tb" id="gear" title="Settings (Ctrl+,)"><span class="ic">&#xE713;</span></button>
+  <div id="progress"></div>
+</div>
+
+<div id="bmbar"></div>
+<div id="infobar"></div>
+
+<div id="viewport"></div>
+
+<aside id="drawer">
+  <header>
+    <h1>Settings</h1>
+    <button class="tb" id="closeDrawer" title="Close"><span class="ic">&#xE8BB;</span></button>
+  </header>
+  <div id="setfind"><span class="ic">&#xE721;</span><input id="setq" type="search" placeholder="Find a setting" spellcheck="false" autocomplete="off"></div>
+  <div id="restartBar"><span>Some changes apply after a restart.</span><button class="btn accent" id="restartBtn">Restart</button></div>
+  <div id="scroll"></div>
+  <div id="toast"></div>
+</aside>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const host = window.chrome && window.chrome.webview;
+const send = m => host && host.postMessage(m);
+
+const state = { tabs: new Map(), order: [], active: 0, settings: {}, version: "", args: "", bm: [], importSources: [], perms: {}, ghost: { tor: false, state: "off", progress: 0 } };
+
+const tabsEl = $("#tabs");
+tabsEl.addEventListener("wheel", e => { if (tabsEl.scrollWidth > tabsEl.clientWidth) { tabsEl.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); } }, { passive: false });
+tabsEl.addEventListener("contextmenu", e => { const t = e.target.closest(".tab"); if (t) { e.preventDefault(); send({ type: "tabMenu", id: +t.dataset.id }); } });
+
+function tabEl(id) {
+  let el = tabsEl.querySelector(`.tab[data-id="${id}"]`);
+  if (el) return el;
+  el = document.createElement("div");
+  el.className = "tab";
+  el.dataset.id = id;
+  el.innerHTML = `<span class="corner l"></span><span class="gmark" title="Ghost tab"><svg class="ghostico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6a5 5 0 0 0-5 5v7.6l1.65-1.15L6.3 14.2 8 13.05l1.7 1.15 1.65-1.15L13 14.2V6.6a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.15" cy="7" r=".95" fill="currentColor"/><circle cx="9.85" cy="7" r=".95" fill="currentColor"/></svg></span><span class="fav"></span><span class="title"></span>
+    <button class="audio ic" title="Mute tab"></button><button class="x ic" title="Close tab (Ctrl+W)">&#xE8BB;</button>
+    <span class="corner r"></span>`;
+  el.querySelector(".x").addEventListener("click", e => { e.stopPropagation(); send({ type: "closeTab", id }); });
+  el.querySelector(".audio").addEventListener("click", e => { e.stopPropagation(); send({ type: "mute", id }); });
+  el.addEventListener("pointerdown", e => onTabDown(e, el, id));
+  el.addEventListener("auxclick", e => { if (e.button === 1) send({ type: "closeTab", id }); });
+  el.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });
+  tabsEl.appendChild(el);
+  return el;
+}
+
+function renderTab(t) {
+  const el = tabEl(t.id);
+  el.classList.toggle("active", t.id === state.active);
+  el.classList.toggle("sleeping", !!t.sleeping && t.id !== state.active);
+  el.classList.toggle("audio", !!t.audio);
+  el.classList.toggle("muted", !!t.muted);
+  el.classList.toggle("ghosttab", !!t.ghost);
+  el.title = (t.ghost ? "Ghost tab: " : "") + t.title + (t.url ? "\n" + t.url : "");
+  const title = el.querySelector(".title");
+  const shownTitle = t.tor && t.sleeping && state.ghost.state !== "ready" ? (state.ghost.state === "failed" ? "Tor not connected" : "Connecting to Tor…") : t.title;
+  if (title.textContent !== shownTitle) title.textContent = shownTitle || "Untitled";
+  el.querySelector(".audio").innerHTML = t.muted ? "&#xE74F;" : "&#xE767;";
+  el.querySelector(".audio").title = t.muted ? "Unmute tab" : "Mute tab";
+  const fav = el.querySelector(".fav");
+  const key = t.loading ? "L" : t.favicon ? t.favicon : t.newtab ? "N" : "G";
+  if (fav.dataset.key !== key) {
+    fav.dataset.key = key;
+    if (t.loading) fav.innerHTML = `<div class="spinner"></div>`;
+    else if (t.favicon) { fav.innerHTML = ""; const img = new Image(); img.src = t.favicon; img.onerror = () => { fav.innerHTML = `<span class="ic">&#xE774;</span>`; }; fav.appendChild(img); }
+    else if (t.newtab) fav.innerHTML = `<span class="ic">&#xE80F;</span>`;
+    else fav.innerHTML = `<span class="ic">&#xE774;</span>`;
+  }
+}
+
+function renderOrder() {
+  state.order.forEach(id => tabsEl.appendChild(tabEl(id)));
+  [...tabsEl.children].forEach(el => { if (!state.tabs.has(+el.dataset.id)) el.remove(); });
+}
+
+let drag = null;
+function onTabDown(e, el, id) {
+  if (e.button !== 0 || e.target.closest("button")) return;
+  if (id !== state.active) send({ type: "activate", id });
+  drag = { id, el, startX: e.clientX, moved: false, pid: e.pointerId };
+  el.setPointerCapture(e.pointerId);
+}
+tabsEl.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const dx = e.clientX - drag.startX;
+  if (!drag.moved && Math.abs(dx) < 6) return;
+  if (!drag.moved) { drag.moved = true; drag.el.classList.add("dragging"); }
+  const el = drag.el;
+  el.style.transform = `translateX(${dx}px)`;
+  const r = el.getBoundingClientRect(), mid = r.left + r.width / 2;
+  const next = el.nextElementSibling, prev = el.previousElementSibling;
+  if (next) { const nr = next.getBoundingClientRect(); if (mid > nr.left + nr.width / 2) { tabsEl.insertBefore(next, el); drag.startX += nr.width; } }
+  if (prev) { const pr = prev.getBoundingClientRect(); if (mid < pr.left + pr.width / 2) { tabsEl.insertBefore(el, prev); drag.startX -= pr.width; } }
+  el.style.transform = `translateX(${e.clientX - drag.startX}px)`;
+});
+function endDrag() {
+  if (!drag) return;
+  const { el, id, moved } = drag;
+  drag = null;
+  el.style.transform = ""; el.classList.remove("dragging");
+  if (moved) {
+    const index = [...tabsEl.children].indexOf(el);
+    state.order = [...tabsEl.children].map(x => +x.dataset.id);
+    send({ type: "move", id, index });
+  }
+}
+tabsEl.addEventListener("pointerup", endDrag);
+tabsEl.addEventListener("pointercancel", endDrag);
+tabsEl.addEventListener("dblclick", e => { if (!e.target.closest(".tab")) send({ type: "newTab" }); });
+$("#dragspace").addEventListener("auxclick", e => { if (e.button === 1) send({ type: "newTab" }); });
+
+const addr = $("#addr"), omni = $("#omni");
+
+function activeTab() { return state.tabs.get(state.active); }
+
+function renderToolbar() {
+  const t = activeTab() || { url: "", loading: false, canBack: false, canFwd: false };
+  $("#back").disabled = !t.canBack;
+  $("#fwd").disabled = !t.canFwd;
+  $("#reload").innerHTML = t.loading ? `<span class="ic">&#xE711;</span>` : `<span class="ic">&#xE72C;</span>`;
+  $("#reload").title = t.loading ? "Stop" : "Reload (F5)";
+  $("#progress").classList.toggle("on", !!t.loading);
+  const z = t.zoom || 1, zc = $("#zoomchip");
+  zc.classList.toggle("on", !isKid() && Math.abs(z - 1) > 0.005);
+  zc.textContent = Math.round(z * 100) + "%";
+  if (!addr.dataset.dirty || addr.dataset.tab != state.active) {
+    delete addr.dataset.dirty;
+    addr.value = t.url || "";
+    addr.dataset.tab = state.active;
+  }
+  omni.classList.toggle("empty", !addr.value);
+  document.body.classList.toggle("haspw", !!t.pw && t.pw !== "none");
+  document.body.classList.toggle("ghostmode", !!t.ghost);
+  if (t.ghost) {
+    const g = state.ghost, chip = $("#ghostchip");
+    const torText = !t.tor ? "" : g.state === "ready" ? " · Tor" : g.state === "starting" ? ` · Tor ${g.progress || 0}%` : g.state === "failed" ? " · Tor failed" : " · Tor";
+    chip.querySelector(".gtxt").textContent = "Ghost" + torText;
+    chip.title = t.tor
+      ? "Ghost tab through Tor: your internet provider sees only that you use Tor, and sites see a Tor address instead of yours. Nothing from ghost tabs is kept on this PC."
+      : "Ghost tab: no history, cookies or cache are kept on this PC after the last ghost tab closes. Your network and the sites you visit can still see your connection.";
+  }
+  const addrEl = $("#addr");
+  if (addrEl.offsetLeft) $("#pretty").style.left = addrEl.offsetLeft + "px";
+  renderStar(t);
+  $("#keybtn").classList.toggle("on", bars.get(state.active)?.kind === "keybar");
+  const sec = $("#sec");
+  let u = null; try { u = t.url ? new URL(t.url) : null; } catch {}
+  sec.classList.remove("warn");
+  if (!u) { sec.innerHTML = "&#xE721;"; sec.title = ""; }
+  else if (u.protocol === "https:") { sec.innerHTML = "&#xE72E;"; sec.title = "Connection is secure. Click for this site's settings: permissions, sound, stay signed in"; }
+  else if (u.protocol === "http:") { sec.innerHTML = "&#xE7BA;"; sec.title = "Not secure. Click for this site's settings"; sec.classList.add("warn"); }
+  else { sec.innerHTML = "&#xE946;"; sec.title = u.protocol; }
+  const pretty = $("#pretty");
+  pretty.textContent = "";
+  if (u && (u.protocol === "https:" || u.protocol === "http:")) {
+    const pre = document.createElement("span"), h = document.createElement("span"), rest = document.createElement("span");
+    pre.textContent = u.protocol === "http:" ? "http://" : "";
+    h.className = "host"; h.textContent = u.host;
+    const tail = u.pathname + u.search + u.hash;
+    rest.textContent = tail === "/" ? "" : tail;
+    pretty.append(pre, h, rest);
+  } else pretty.textContent = t.url || "";
+}
+
+addr.addEventListener("focus", () => { omni.classList.add("focus"); requestAnimationFrame(() => addr.select()); });
+addr.addEventListener("blur", () => { omni.classList.remove("focus"); delete addr.dataset.dirty; renderToolbar(); });
+addr.addEventListener("mousedown", e => { if (document.activeElement !== addr) { e.preventDefault(); addr.focus(); } });
+let preTimer = 0;
+const preconnected = new Map();
+addr.addEventListener("input", () => {
+  addr.dataset.dirty = "1"; omni.classList.toggle("empty", !addr.value);
+  clearTimeout(preTimer);
+  const text = addr.value.trim();
+  if (text.length > 3 && state.settings.preconnect) preTimer = setTimeout(() => send({ type: "preconnect", text }), 300);
+});
+function preconnect(origin) {
+  if (preconnected.has(origin)) return;
+  const l = document.createElement("link"); l.rel = "preconnect"; l.href = origin;
+  document.head.append(l); preconnected.set(origin, l);
+  setTimeout(() => { l.remove(); preconnected.delete(origin); }, 15000);
+}
+addr.addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    const text = addr.value.trim();
+    if (!text) return;
+    send({ type: "navigate", text });
+    delete addr.dataset.dirty;
+    addr.blur();
+  } else if (e.key === "Escape") {
+    delete addr.dataset.dirty; renderToolbar(); addr.blur(); send({ type: "focusContent" });
+  }
+});
+$("#back").onclick = () => send({ type: "back" });
+$("#fwd").onclick = () => send({ type: "forward" });
+$("#home").onclick = () => send({ type: "home" });
+$("#zoomchip").onclick = () => send({ type: "zoomReset" });
+$("#dlbtn").onclick = () => send({ type: "downloads" });
+$("#reload").onclick = () => send({ type: activeTab()?.loading ? "stop" : "reload" });
+$("#newtab").onclick = () => send({ type: "newTab" });
+$("#ghosttab").onclick = () => send({ type: "ghostNew" });
+$("#wmin").onclick = () => send({ type: "min" });
+$("#wmax").onclick = () => send({ type: "max" });
+$("#wclose").onclick = () => send({ type: "close" });
+$("#gear").onclick = () => toggleDrawer();
+$("#vaultbtn").onclick = () => send({ type: state.vaultOpen ? "closeVault" : "openVault" });
+$("#closeDrawer").onclick = () => toggleDrawer(false);
+$("#restartBtn").onclick = () => send({ type: "restart" });
+
+const viewport = $("#viewport");
+let lastRect = "";
+function reportLayout() {
+  const r = viewport.getBoundingClientRect();
+  const m = { type: "layout", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  const key = `${m.x},${m.y},${m.w},${m.h}`;
+  if (key !== lastRect) { lastRect = key; send(m); }
+}
+new ResizeObserver(reportLayout).observe(viewport);
+window.addEventListener("resize", reportLayout);
+
+function toggleDrawer(force) {
+  const on = force === undefined ? !document.body.classList.contains("drawer") : force;
+  document.body.classList.toggle("drawer", on);
+  $("#gear").classList.toggle("on", on);
+  send({ type: "drawer", open: on });
+  if (on && !isKid()) send({ type: "getPerms" });
+  if (on) {
+    hist.loaded = false; hist.msg = ""; hist.form = ""; $("#setq").value = ""; buildSettings();
+    if (!$("#setfind").hidden) setTimeout(() => $("#setq").focus({ preventScroll: true }), 60);
+  }
+  reportLayout();
+}
+
+const ENGINES = [["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["bing", "Bing"], ["brave", "Brave Search"], ["startpage", "Startpage"], ["kagi", "Kagi"], ["custom", "Custom…"]];
+const ACCENTS = ["#8b7cff", "#5b9dff", "#2dd4bf", "#4ade80", "#f5b041", "#fb7185", "#e5e7eb"];
+
+const SCHEMA = [
+  { title: "Appearance", items: [
+    { key: "backdrop", label: "Window material", hint: "How much of your desktop shows through the window", type: "seg", col: true, options: [["mica", "Mica"], ["micaalt", "Mica Alt"], ["acrylic", "Acrylic"], ["solid", "Solid"]] },
+    { key: "accent", label: "Accent color", type: "accent", col: true },
+    { key: "colorScheme", label: "Websites prefer", hint: "Sites that support it follow this theme", type: "seg", col: true, options: [["dark", "Dark"], ["light", "Light"], ["system", "System"]] },
+    { key: "forceDark", label: "Force dark mode on every site", hint: "Darkens sites that only come in light colors. Some pages may look wrong.", type: "toggle", restart: true },
+  ]},
+  { title: "Browsing", items: [
+    { type: "defbrowser", showIf: s => !s.kidMode },
+    { key: "searchEngine", label: "Search engine", type: "select", options: ENGINES },
+    { key: "customSearch", label: "Custom search URL", hint: "Use %s where the query goes", type: "text", col: true, placeholder: "https://example.com/search?q=%s", showIf: s => s.searchEngine === "custom" },
+    { key: "startup", label: "On startup", type: "seg", col: true, options: [["restore", "Restore previous tabs"], ["newtab", "Open a new tab"]] },
+    { key: "newTabUrl", label: "New tab page", hint: "Leave empty for the Umbra start page", type: "text", col: true, placeholder: "Umbra start page" },
+    { key: "downloadFolder", label: "Download folder", type: "folder" },
+  ]},
+  { title: "Connection", items: [
+    { key: "httpsOnly", label: "HTTPS-only mode", hint: "Upgrades every site to an encrypted connection and warns before loading anything unencrypted", type: "toggle" },
+    { key: "httpAllowSites", label: "Always allowed without HTTPS", type: "keep", col: true, noAdd: true, showIf: s => s.httpsOnly && (s.httpAllowSites || "").trim() },
+    { key: "secureDns", label: "Encrypted DNS", hint: "Hides the names of the sites you visit from your network and internet provider", type: "select", restart: true, off: s => s.safeLock && !s.codeActive, offHint: "Locked with the family code (Safety & focus).",
+      options: [["off", "Off (system DNS)"], ["cloudflare", "Cloudflare"], ["quad9", "Quad9 (blocks malware)"], ["mullvad", "Mullvad"], ["google", "Google"], ["cbadult", "CleanBrowsing (blocks adult content)"], ["cbfamily", "CleanBrowsing Family (also blocks VPNs and mixed sites like Reddit)"], ["custom", "Custom…"]] },
+    { key: "customDns", label: "Custom DNS-over-HTTPS URL", off: s => s.safeLock && !s.codeActive, type: "text", col: true, placeholder: "https://dns.example.com/dns-query", showIf: s => s.secureDns === "custom" },
+    { key: "proxy", label: "Proxy / VPN tunnel", hint: "Only if your work or VPN gives you a proxy address. Leave empty to connect normally.", off: s => s.safeLock && !s.codeActive, offHint: "Locked with the family code (Safety & focus).", type: "text", col: true, restart: true, placeholder: "socks5://127.0.0.1:1080" },
+  ]},
+  { title: "Passwords", items: [
+    { type: "vault" },
+    { type: "action", label: "Import passwords", hint: "From a CSV export (Opera, Chrome, Edge, Firefox...)", button: "Import…", action: "openVaultImport" },
+    { key: "fillLogins", label: "Fill sign-ins automatically", hint: "When the vault is unlocked and you have one saved login for the site. With several, Umbra asks which.", type: "toggle" },
+    { key: "suggestPasswords", label: "Suggest strong passwords", hint: "On sign-up and change-password forms. Umbra fills a unique one and saves it when you submit.", type: "toggle" },
+    { key: "offerSave", label: "Offer to save passwords", hint: "Asks after you sign in. Logins are filled only when you pick them.", type: "toggle" },
+    { key: "vaultLockMinutes", label: "Lock the vault", hint: "It also locks when Windows locks or sleeps", type: "select",
+      options: [[1, "After 1 minute idle"], [5, "After 5 minutes idle"], [10, "After 10 minutes idle"], [30, "After 30 minutes idle"], [60, "After 1 hour idle"], [0, "Only when Windows locks or sleeps"]] },
+    { key: "vaultHideCapture", label: "Hide the vault from screen capture", hint: "Screenshots and recordings show nothing while the vault is open. This also hides Umbra from Parsec and remote desktop.", type: "toggle" },
+    { key: "leakCheck", label: "Check saved passwords against known leaks", hint: "Only the first 5 characters of each password's hash are sent; the match is made on this PC. A password found on one login is marked compromised everywhere it's used.", type: "toggle" },
+    { key: "rotateDays", label: "Remind me to change passwords", type: "select",
+      options: [[30, "Every 30 days"], [60, "Every 60 days"], [90, "Every 90 days"], [180, "Every 6 months"], [365, "Every year"], [0, "Never"]] },
+  ]},
+  { title: "Bookmarks", items: [
+    { key: "bookmarksBar", label: "Show bookmarks bar", hint: "Off hides it completely. Ctrl+D or the star still saves pages.", type: "toggle" },
+    { type: "bmimport" },
+  ]},
+  { title: "Safety & focus", items: [
+    { type: "focuslock", showIf: s => !s.kidMode && s.safeLock && !s.codeActive },
+    { key: "safeMode", label: "Safe browsing", hint: "Blocks adult sites and explicit searches, forces SafeSearch and YouTube Restricted Mode, and uses CleanBrowsing's adult-content DNS filter", type: "toggle", restart: true, showIf: focusOpen },
+    { key: "safeLock", label: "Lock with the family code", hint: "Changing anything here, including DNS and proxy, needs the code. A commitment for your future self.", type: "toggle", showIf: focusOpen,
+      off: s => !s.kidReady, offHint: "Needs a family code: set one in Settings, Kid mode (further down) first." },
+    { key: "safeAllowSites", label: "Allowed sites", hint: "Exceptions to safe browsing", type: "keep", col: true, empty: "None.", addTitle: "Allow the current site", showIf: s => focusOpen(s) && s.safeMode },
+    { key: "focusCalm", label: "Calm YouTube", hint: "No autoplay, Shorts open as normal videos, no recommendation feeds or end screens. Applies to tabs you open next.", type: "toggle", showIf: focusOpen },
+    { key: "focusPause", label: "Pause before distracting sites", hint: "A 10-second pause with a \"Never mind\" button. In a study it cut app opens by more than half.", type: "toggle", showIf: focusOpen },
+    { key: "focusPauseSites", label: "Distracting sites", type: "keep", col: true, empty: "None.", addTitle: "Add the current site", showIf: s => focusOpen(s) && s.focusPause },
+    { key: "focusDailyMinutes", label: "Daily budget for those sites", hint: "After that, a 30-second pause every time", type: "select", showIf: s => focusOpen(s) && s.focusPause,
+      options: [[0, "No budget"], [15, "15 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"], [90, "1.5 hours"], [120, "2 hours"]] },
+    { key: "focusHideBadges", label: "Hide unread counts", hint: "Tab titles like \"(3) Inbox\" pull you back in", type: "toggle", showIf: focusOpen },
+    { key: "focusGrayscale", label: "Grayscale", hint: "Color is a big part of what makes feeds grab attention", type: "select", showIf: focusOpen,
+      options: [["off", "Off"], ["evening", "In the evening"], ["always", "Always"]] },
+    { key: "focusGrayAmount", label: "Amount", hint: "Left: softer colors. Right: fully gray.", type: "range", min: 10, max: 100, step: 5,
+      showIf: s => focusOpen(s) && s.focusGrayscale !== "off" },
+    { key: "focusEveningDim", label: "Dim in the evening", hint: "Dimmer, warmer pages from wind-down time", type: "toggle", showIf: focusOpen },
+    { key: "focusWindDown", label: "Wind-down time", type: "time", showIf: s => focusOpen(s) && (s.focusEveningDim || s.focusGrayscale === "evening") },
+  ]},
+  { title: "Security", items: [
+    { key: "popupBlock", label: "Block popups", hint: "Windows a site opens without a click. Sign-in popups you click still open.", type: "toggle" },
+    { key: "downloadGuard", label: "Ask before program downloads", hint: ".exe, .msi, scripts and other files that can run code", type: "toggle" },
+    { key: "deviceAccess", label: "Let sites use USB, Bluetooth, serial and HID devices", hint: "Off: pages can't even see these devices. Turn on for things like firmware updaters or hardware keys over USB.", type: "toggle", restart: true },
+    { key: "hardenedJs", label: "Hardened JavaScript", hint: "Turns off the JavaScript compiler that most browser attacks target. Script-heavy sites get slower; WebAssembly stops working.", type: "toggle", restart: true },
+  ]},
+  { title: "History", items: [{ type: "history", showIf: s => !s.kidMode }] },
+  { title: "Privacy", items: [
+    { type: "ghosttor", showIf: s => !s.kidMode },
+    { key: "gpc", label: "Tell sites not to sell or share my data", hint: "Global Privacy Control. Sites covered by California, Colorado and similar state laws must honor it.", type: "toggle" },
+    { key: "blockThirdPartyCookies", label: "Block third-party cookies", hint: "Stops ad networks following you from site to site. A few embedded sign-ins and comment boxes may stop working.", type: "toggle", restart: true },
+    { key: "stripTracking", label: "Remove tracking tags from links", hint: "utm_, fbclid, gclid and similar, before the page loads", type: "toggle" },
+    { key: "hideLocalIp", label: "Hide your local network address", hint: "Stops sites seeing your home or office network address. Video calls still work.", type: "toggle", restart: true },
+    { key: "blockNotifications", label: "Block notification requests", hint: "Sites can't ask to send you notifications", type: "toggle" },
+    { type: "permsites" },
+    { key: "wipeOnClose", label: "Clear site data on close", hint: "Cookies, storage, cache and history are wiped when Umbra closes, except for the sites below. Locked history and ghost-browsing records are kept.", type: "toggle" },
+    { key: "keepSites", label: "Stay signed in on", type: "keep", col: true, showIf: s => s.wipeOnClose },
+    { key: "askOnLogin", label: "Ask when I sign in somewhere new", hint: "Offers to add a site to this list right after you log in", type: "toggle", showIf: s => s.wipeOnClose },
+    { key: "neverAskSites", label: "Never ask on", type: "keep", col: true, noAdd: true, showIf: s => s.wipeOnClose && s.askOnLogin && (s.neverAskSites || "").trim() },
+    { key: "trackingPrevention", label: "Tracking prevention", hint: "Strict blocks the most, but can break some sign-ins and videos", type: "seg", col: true, options: [[0, "Off"], [1, "Basic"], [2, "Balanced"], [3, "Strict"]] },
+    { key: "smartScreen", label: "Microsoft SmartScreen", hint: "Warns about phishing and malware sites by sending the addresses you visit and download from to Microsoft", type: "toggle" },
+    { key: "autofill", label: "Autofill forms", hint: "Addresses and other form data", type: "toggle" },
+    { type: "action", label: "Clear browsing data", hint: "History, cookies, cache and site data. Signs you out of every site, including ones you chose to stay signed in on.", button: "Clear", confirm: "Press again to clear", done: "Browsing data cleared", action: "clearData", danger: true },
+  ]},
+  { title: "Performance", items: [
+    { key: "adBlock", label: "Block ads", hint: "Refuses requests to about 3,600 known ad and tracking servers. The list updates weekly.", type: "toggle" },
+    { key: "sleepMinutes", label: "Sleep background tabs", hint: "Freezes tabs you aren't using, to save CPU. Tabs playing audio never sleep.", type: "select",
+      options: [[0, "Never"], [5, "After 5 minutes"], [15, "After 15 minutes"], [30, "After 30 minutes"], [60, "After 1 hour"]] },
+    { key: "unloadMinutes", label: "Unload idle tabs", hint: "Frees all of a tab's memory. It reloads when you click it.", type: "select",
+      options: [[0, "Never"], [30, "After 30 minutes"], [60, "After 1 hour"], [120, "After 2 hours"], [240, "After 4 hours"]] },
+    { key: "cacheLimitMb", label: "Disk space for site caches", hint: "Copies of sites' files that make pages open faster. Over the limit, they're cleared when Umbra starts. You stay signed in.", type: "select", restart: true,
+      options: [[100, "100 MB"], [250, "250 MB"], [500, "500 MB"], [1000, "1 GB"], [0, "No limit"]] },
+    { key: "awakeSites", label: "Keep these sites awake", hint: "Never slept or unloaded, and loaded at start-up. For calls, chat and notifications.", type: "keep", col: true,
+      empty: "No sites yet.", addTitle: "Keep the current site awake" },
+    { key: "lowMemoryUnload", label: "Unload tabs when memory runs low", hint: "When Windows is nearly out of memory, the least recently used tabs unload first", type: "toggle" },
+    { key: "preconnect", label: "Preconnect while typing", hint: "Starts connecting to a site as you type its address, so it opens sooner", type: "toggle" },
+    { key: "gpuBoost", label: "GPU boost", hint: "Uses your graphics card more: smoother video and scrolling, but may cause glitches on some PCs", type: "toggle", restart: true },
+    { key: "smoothScrolling", label: "Smooth scrolling", type: "toggle", restart: true },
+    { key: "overlayScrollbars", label: "Overlay scrollbars", hint: "Thin scrollbars that float over the page and fade when idle", type: "toggle", restart: true },
+  ]},
+  { title: "Media", items: [
+    { key: "autoplay", label: "Autoplay", type: "seg", col: true, restart: true, options: [["default", "Muted only"], ["allow", "Always allow"], ["block", "Click to play"]] },
+    { type: "diag" },
+  ]},
+  { title: "Kid mode", items: [{ type: "kid", showIf: s => !s.kidMode }] },
+  { title: "Family", items: [{ type: "family", showIf: s => !s.kidMode }] },
+  { title: "About", items: [
+    { key: "autoUpdate", label: "Update automatically", hint: "Checks GitHub every few hours. Updates are signed by Studio Black and install when you close Umbra.", type: "toggle" },
+    { type: "about" },
+  ]},
+];
+
+function setSetting(key, value) {
+  state.settings[key] = value;
+  applyLook();
+  send({ type: "settings", settings: { [key]: value } });
+}
+
+function buildSettings() {
+  const s = state.settings, root = $("#scroll");
+  const scroll = root.scrollTop;
+  root.textContent = "";
+  $("#setfind").hidden = isKid() && !isParent();
+  if (isKid() && !isParent()) { kidDrawer(root); root.scrollTop = scroll; return; }
+  if (isKid()) for (const n of kidParentSection()) root.appendChild(n);
+  const site = siteSection(); if (site) root.appendChild(site);
+  for (const sec of SCHEMA) {
+    const wrap = document.createElement("div"); wrap.className = "section";
+    wrap.innerHTML = `<h2>${sec.title}</h2>`;
+    const card = document.createElement("div"); card.className = "card";
+    for (const it of sec.items) {
+      if (it.showIf && !it.showIf(s)) continue;
+      const row = document.createElement("div"); row.className = "row" + (it.col ? " col" : "");
+      const lbl = document.createElement("div"); lbl.className = "lbl";
+      if (it.label) {
+        const b = document.createElement("b"); b.textContent = it.label;
+        if (it.restart) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = "RESTART"; b.appendChild(bd); }
+        lbl.appendChild(b);
+      }
+      const off = !!(it.off && it.off(s)), hint = off && it.offHint ? it.offHint : it.hint;
+      if (hint) { const sm = document.createElement("small"); sm.textContent = hint; lbl.appendChild(sm); }
+      if (it.label || hint) row.appendChild(lbl);
+      const ctl = control(it, s);
+      if (off) { row.classList.add("off"); for (const c of [ctl, ...ctl.querySelectorAll("button,select,input")]) if ("disabled" in c) c.disabled = true; }
+      row.appendChild(ctl);
+      card.appendChild(row);
+    }
+    if (!card.children.length) continue;
+    wrap.appendChild(card);
+    root.appendChild(wrap);
+  }
+  filterSettings();
+  root.scrollTop = scroll;
+}
+function filterSettings() {
+  const q = $("#setq").value.trim().toLowerCase(), root = $("#scroll");
+  root.querySelector(".nomatch")?.remove();
+  let any = false;
+  for (const sec of root.querySelectorAll(":scope > .section")) {
+    const title = (sec.querySelector(":scope > h2")?.textContent || "").toLowerCase();
+    const whole = !q || title.includes(q);
+    const rows = sec.querySelectorAll(".card > .row, .card > :not(.row)");
+    let shown = 0;
+    for (const r of rows) { const on = whole || r.textContent.toLowerCase().includes(q); r.hidden = !on; if (on) shown++; }
+    if (!rows.length) shown = whole || sec.textContent.toLowerCase().includes(q) ? 1 : 0;
+    sec.hidden = !shown; if (shown) any = true;
+  }
+  if (q && !any) root.append(Object.assign(document.createElement("div"), { className: "nomatch", textContent: "No settings match “" + $("#setq").value.trim() + "”" }));
+}
+$("#setq").addEventListener("input", () => { filterSettings(); $("#scroll").scrollTop = 0; });
+$("#setq").addEventListener("keydown", e => { if (e.key === "Escape" && e.target.value) { e.stopPropagation(); e.target.value = ""; filterSettings(); } });
+
+function ghostTorPanel() {
+  const st = state.tor;
+  if (!st) send({ type: "torGet" });
+  const box = el("div"); box.style.flex = "1";
+  const top = el("div", "row"); top.style.padding = "0"; top.style.border = "0";
+  const lbl = el("div", "lbl");
+  const locked = state.settings.safeLock && !state.settings.codeActive;
+  const b = el("button", "btn");
+  if (st?.installed) {
+    lbl.append(el("b", null, "Ghost tabs are on"), el("small", null, "Private tabs that run through Tor (Ctrl+Shift+N or the ghost button)."), ghostFeatures());
+    b.textContent = "Remove Tor"; b.classList.add("danger");
+    b.onclick = () => {
+      if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Press again to remove"; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = "Remove Tor"; } }, 5000); return; }
+      send({ type: "torRemove" });
+    };
+  } else {
+    lbl.append(el("b", null, "Ghost tabs are off"), el("small", null, locked
+      ? "Off while Safety & focus is locked."
+      : "Optional private tabs that run through Tor. Turning them on downloads Tor from the Tor Project (about 24 MB, 10 MB installed); Umbra checks it against a fingerprint built into Umbra before it ever runs."), ghostFeatures());
+    b.textContent = st?.install === "downloading" ? "Downloading..." : "Download Tor";
+    b.classList.add("accent");
+    b.disabled = locked || st?.install === "downloading";
+    b.onclick = () => send({ type: "torInstall" });
+  }
+  lbl.style.flex = "1";
+  const act = el("div"); act.style.marginTop = "10px"; act.append(b); lbl.append(act);
+  top.append(lbl); box.append(top);
+  return box;
+}
+function defBrowserPanel() {
+  const st = state.defBrowser;
+  if (!st) send({ type: "defBrowserGet" });
+  const box = el("div"); box.style.flex = "1";
+  const top = el("div", "row"); top.style.padding = "0"; top.style.border = "0";
+  const lbl = el("div", "lbl"); lbl.style.flex = "1";
+  if (st?.isDefault) {
+    lbl.append(el("b", null, "Umbra is your default browser"), el("small", null, "Links from other apps open here."));
+    top.append(lbl);
+  } else {
+    lbl.append(el("b", null, "Make Umbra your default browser"), el("small", null, st?.registered
+      ? "Windows asks you to confirm: press “Set default” at the top of the page it opens."
+      : "Links from email and other apps will open in Umbra. Windows asks you to confirm with one more click."));
+    const b = el("button", "btn accent", "Make default");
+    b.onclick = () => send({ type: "defBrowserSet" });
+    top.append(lbl, b);
+  }
+  box.append(top);
+  return box;
+}
+function focusOpen(s) { return !s.kidMode && !(s.safeLock && !s.codeActive); }
+function focusLockPanel() {
+  const s = state.settings, box = el("div"); box.style.flex = "1";
+  const on = [s.safeMode && "safe browsing", s.focusCalm && "calm YouTube", s.focusPause && "pause before distracting sites",
+    s.focusDailyMinutes > 0 && `${s.focusDailyMinutes}-minute budget`, s.focusHideBadges && "no unread counts", s.focusGrayscale !== "off" && "grayscale"].filter(Boolean);
+  const lbl = el("div", "lbl"); lbl.append(el("b", null, "Locked with the family code"), el("small", null, on.length ? "On: " + on.join(", ") + "." : "Nothing is on."));
+  const wait = s.kidLockWait || 0;
+  box.append(lbl, wait ? el("small", "muted", `Too many wrong codes. Try again in ${Math.ceil(wait / 60)} min.`) : codeForm("Family code", "Unlock for 10 minutes", v => send({ type: "kidUnlock", pass: v })), kidMsg() || "");
+  return box;
+}
+function control(it, s) {
+  const v = s[it.key];
+  switch (it.type) {
+    case "toggle": {
+      const b = document.createElement("button"); b.className = "switch" + (v ? " on" : "");
+      b.setAttribute("role", "switch"); b.setAttribute("aria-checked", !!v);
+      b.onclick = () => { setSetting(it.key, !s[it.key]); buildSettings(); };
+      return b;
+    }
+    case "seg": {
+      const g = document.createElement("div"); g.className = "seg";
+      for (const [val, text] of it.options) {
+        const b = document.createElement("button"); b.textContent = text; if (val === v) b.className = "on";
+        b.onclick = () => { setSetting(it.key, val); buildSettings(); };
+        g.appendChild(b);
+      }
+      return g;
+    }
+    case "select": {
+      const sel = document.createElement("select");
+      for (const [val, text] of it.options) { const o = document.createElement("option"); o.value = val; o.textContent = text; if (val === v) o.selected = true; sel.appendChild(o); }
+      sel.onchange = () => { const raw = sel.value; setSetting(it.key, typeof v === "number" ? Number(raw) : raw); buildSettings(); };
+      return sel;
+    }
+    case "range": {
+      const box = document.createElement("div"); box.className = "range";
+      const r = document.createElement("input"); r.type = "range"; r.min = it.min; r.max = it.max; r.step = it.step || 1;
+      r.value = v ?? it.max; r.setAttribute("aria-label", it.label);
+      const out = document.createElement("small"); out.className = "muted";
+      const show = () => { out.textContent = r.value + "%"; r.style.setProperty("--p", ((r.value - it.min) / (it.max - it.min) * 100) + "%"); };
+      let t = 0;
+      r.oninput = () => { show(); clearTimeout(t); t = setTimeout(() => setSetting(it.key, Number(r.value)), 60); };
+      r.onchange = () => { clearTimeout(t); setSetting(it.key, Number(r.value)); };
+      show(); box.append(r, out);
+      return box;
+    }
+    case "text": {
+      const inp = document.createElement("input"); inp.className = "text"; inp.value = v || ""; inp.placeholder = it.placeholder || ""; inp.spellcheck = false;
+      inp.style.width = "100%";
+      inp.onchange = () => setSetting(it.key, inp.value.trim());
+      const box = document.createElement("div"); box.style.flexBasis = "100%"; box.appendChild(inp);
+      return box;
+    }
+    case "folder": {
+      const box = document.createElement("div"); box.style.display = "flex"; box.style.alignItems = "center"; box.style.gap = "8px";
+      const p = document.createElement("small"); p.className = "muted"; p.textContent = v || "System default";
+      p.style.maxWidth = "150px"; p.style.overflow = "hidden"; p.style.textOverflow = "ellipsis"; p.style.whiteSpace = "nowrap"; p.title = v || "";
+      const b = document.createElement("button"); b.className = "btn"; b.textContent = "Choose…";
+      b.onclick = () => send({ type: "pickDownloadFolder" });
+      box.append(p, b);
+      return box;
+    }
+    case "accent": {
+      const g = document.createElement("div"); g.className = "swatches";
+      for (const c of ACCENTS) {
+        const b = document.createElement("button"); b.className = "sw" + (c === v ? " on" : ""); b.style.background = c; b.title = c;
+        b.onclick = () => { setSetting("accent", c); buildSettings(); };
+        g.appendChild(b);
+      }
+      const cust = document.createElement("label"); cust.className = "sw custom" + (ACCENTS.includes(v) ? "" : " on"); cust.title = "Custom color";
+      const inp = document.createElement("input"); inp.type = "color"; inp.value = v;
+      inp.oninput = () => { state.settings.accent = inp.value; applyLook(); };
+      inp.onchange = () => { setSetting("accent", inp.value); buildSettings(); };
+      cust.appendChild(inp); g.appendChild(cust);
+      return g;
+    }
+    case "action": {
+      const b = document.createElement("button"); b.className = "btn" + (it.danger ? " danger" : ""); b.textContent = it.button;
+      b.onclick = () => {
+        if (it.confirm && !b.dataset.armed) {
+          b.dataset.armed = "1"; b.textContent = it.confirm;
+          setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = it.button; } }, 5000);
+          return;
+        }
+        send({ type: it.action });
+        if (it.done) toast(it.done);
+      };
+      return b;
+    }
+    case "keep": return keepPanel(it, v);
+    case "vault": return vaultPanel();
+    case "diag": return diagPanel();
+    case "bmimport": return bmImportPanel();
+    case "permsites": return permSitesPanel();
+    case "focuslock": return focusLockPanel();
+    case "ghosttor": return ghostTorPanel();
+    case "defbrowser": return defBrowserPanel();
+    case "time": {
+      const i = el("input", "text"); i.type = "time"; i.value = v || ""; i.style.width = "120px"; i.setAttribute("aria-label", it.label);
+      i.onchange = () => { if (/^\d\d:\d\d$/.test(i.value)) setSetting(it.key, i.value); };
+      return i;
+    }
+    case "kid": { const box = el("div"); box.style.flex = "1"; for (const n of kidParentSection()) box.append(n); return box; }
+    case "history": { const box = el("div"); box.style.flex = "1"; box.id = "historybox"; for (const n of historySection(s)) box.append(n); return box; }
+    case "family": { const box = el("div"); box.style.flex = "1"; box.id = "familybox"; for (const n of familySection()) box.append(n); return box; }
+    case "about": return aboutPanel();
+  }
+  return document.createElement("span");
+}
+
+const bars = new Map();
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const button = (text, cls, fn) => { const b = el("button", "btn " + (cls || ""), text); b.onclick = fn; return b; };
+
+function renderInfobar() {
+  const b = bars.get(state.active);
+  const on = !!b && !document.body.classList.contains("fullscreen");
+  const bar = $("#infobar");
+  const sig = on ? JSON.stringify(b) : "";
+  if (bar.dataset.sig !== sig) { bar.dataset.sig = sig; bar.textContent = ""; if (on) bar.append(...barContent(b)); }
+  const tall = on && b.kind === "ghosttor";
+  if (document.body.classList.contains("tallbar") !== tall) { document.body.classList.toggle("tallbar", tall); reportLayout(); }
+  if (document.body.classList.contains("info") !== on) { document.body.classList.toggle("info", on); reportLayout(); }
+  $("#keybtn").classList.toggle("on", b?.kind === "keybar");
+}
+const keybarDismissed = new Set();
+const keybarKey = (tab, site, newpw) => tab + "|" + site + "|" + (newpw ? "new" : "login");
+function closeBar(tab) {
+  const b = bars.get(tab);
+  if (b && b.kind === "keybar") keybarDismissed.add(keybarKey(tab, b.site, b.newpw));
+  bars.delete(tab); renderInfobar();
+}
+function closeKeepFor(site) { for (const [id, b] of bars) if (b.kind === "keep" && b.site === site) bars.delete(id); renderInfobar(); }
+
+function ghostFeatures() {
+  const ul = el("ul", "ghostfeat");
+  for (const [t, con] of [
+    ["Nothing kept: no history, cookies, logins or cache once they close"],
+    ["Sites see a Tor address, never yours"],
+    ["Your network and internet provider can't see which sites you visit"],
+    ["Links and pop-ups from a ghost tab stay ghost tabs"],
+    ["Your history shows when you used ghost tabs, never what you opened", true],
+    ["Pages load slower, and some sites block Tor", true],
+    ["Programs that record your screen can still see it", true],
+  ]) ul.append(el("li", con ? "con" : null, t));
+  return ul;
+}
+function ghostTorBarContent(b) {
+  const ic = el("span", "key"); ic.innerHTML = $("#ghosttab").innerHTML;
+  const msg = el("span", "ghostmsg"), out = [ic, msg];
+  const x = el("button", "x ic"); x.innerHTML = "&#xE8BB;"; x.title = "Not now"; x.setAttribute("aria-label", "Not now");
+  x.onclick = () => { send({ type: "torCancel" }); bars.delete(b.tab); renderInfobar(); };
+  const st = state.tor || {};
+  if (st.install === "downloading") {
+    msg.append(el("b", null, "Downloading Tor..."), ghostFeatures(), el("small", null, "About 24 MB from the Tor Project. Your ghost tab opens when it's ready."));
+  } else {
+    msg.append(el("b", null, st.install === "failed" ? "The Tor download didn't finish" : "Ghost tabs are private tabs that run through Tor"), ghostFeatures(),
+      el("small", null, "To turn them on, Umbra downloads Tor from the Tor Project (about 24 MB) and checks it against a fingerprint built into Umbra before it runs."));
+    out.push(button(st.install === "failed" ? "Try again" : "Download Tor", "accent", () => send({ type: "torInstall" })));
+  }
+  out.push(x);
+  return out;
+}
+function wdsiBarContent(b) {
+  const icon = el("span", "key ic"); icon.innerHTML = "&#xE83D;";
+  const msg = el("span", "msg");
+  msg.append(el("b", null, "Report a false antivirus alert"),
+    el("small", null, "Sign in and upload Umbra.exe. Umbra fills in the rest it can; the detection name is in Windows Security, Protection history."));
+  const x = el("button", "x ic"); x.innerHTML = "&#xE8BB;"; x.title = "Close";
+  x.onclick = () => { bars.delete(b.tab); renderInfobar(); };
+  return [icon, msg,
+    button("Show Umbra.exe", "accent", () => send({ type: "showSelf" })),
+    button("Copy description", "ghost", () => navigator.clipboard.writeText(b.info).then(() => toast("Description copied"), () => toast("Couldn't copy"))),
+    x];
+}
+function barContent(b) {
+  if (b.kind === "wdsi") return wdsiBarContent(b);
+  if (b.kind === "ghosttor") return ghostTorBarContent(b);
+  if (b.kind === "bm") return bmEditorContent(b);
+  if (b.kind === "perm") return permBarContent(b);
+  if (["kidblock", "kidtime", "popup", "dlask", "dlblocked"].includes(b.kind)) return kidBarContent(b);
+  const tab = b.tab;
+  const icon = el("span", "key ic"); icon.innerHTML = b.kind === "keep" ? "&#xE72E;" : "&#xE8D7;";
+  const msg = el("span", "msg");
+  const out = [icon, msg];
+  const site = () => el("b", null, b.site);
+  const x = el("button", "x ic"); x.innerHTML = "&#xE8BB;"; x.title = "Close";
+  if (b.kind === "keep") {
+    msg.append("Stay signed in on ", site(), "?", el("small", null, "Its login is kept when Umbra clears site data on close."));
+    out.push(button("Keep me signed in", "accent", () => { send({ type: "keepSite", site: b.site, tab: b.tab }); closeKeepFor(b.site); }),
+             button("Not now", "ghost", () => closeKeepFor(b.site)),
+             button("Never for this site", "ghost", () => { send({ type: "neverAsk", site: b.site }); closeKeepFor(b.site); }));
+    return out;
+  }
+  if (b.kind === "save") {
+    const who = b.user ? [" for ", el("b", null, b.user)] : [];
+    if (b.state === "none") msg.append("Save this password in Umbra Vault?", el("small", null, "Encrypted with your master password plus a key file only you hold."));
+    else if (b.mode === "update") msg.append("Update the saved password", ...who, " on ", site(), "?");
+    else if (b.mode === "choose") msg.append("Which ", site(), " login was that?", el("small", null, "You have " + b.choices.length + " saved here."));
+    else msg.append("Save password", ...who, " on ", site(), "?");
+    if (b.reused && b.reused.length) msg.append(el("small", "warn", "Also used on " + b.reused.join(", ") + ". Change it soon."));
+    let keep = null;
+    if (b.keep) {
+      const l = el("label", "chk"); keep = el("input"); keep.type = "checkbox"; keep.checked = true;
+      l.append(keep, "Stay signed in"); out.push(l);
+    }
+    const k = () => !!(keep && keep.checked);
+    let pick = null;
+    if (b.mode === "choose") {
+      pick = el("select", "pick");
+      for (const c of b.choices) { const o = el("option", null, "Update " + c.username); o.value = c.id; pick.append(o); }
+      const o = el("option", null, "Save as a new login"); o.value = "new"; pick.append(o);
+      out.push(pick);
+    }
+    const main = b.state === "none" ? "Set up vault" : b.state === "locked" ? "Unlock & save" : b.mode === "update" ? "Update" : "Save";
+    out.push(button(main, "accent", () => { send({ type: "savePending", tab, keep: k(), choice: pick ? pick.value : "" }); closeBar(tab); }),
+             button("Not now", "ghost", () => { send({ type: "dismissPending", tab, keep: k() }); closeBar(tab); }),
+             button("Never for this site", "ghost", () => { send({ type: "dismissPending", tab, never: true, keep: k() }); closeBar(tab); }));
+    x.onclick = () => { send({ type: "dismissPending", tab, keep: k() }); closeBar(tab); };
+    out.push(x);
+    return out;
+  }
+  x.onclick = () => closeBar(tab);
+  if (b.state === "none") {
+    msg.append("Umbra Vault isn't set up yet.", el("small", null, "Save and fill passwords, catch reused ones, rotate old ones."));
+    out.push(button("Set up vault", "accent", () => { send({ type: "openVault" }); closeBar(tab); }));
+  } else if (b.state === "locked") {
+    msg.append("Umbra Vault is locked.", el("small", null, (b.newpw ? "Unlock it for a strong password on " : "Unlock it to fill a password on ") + b.site + "."));
+    out.push(button("Unlock", "accent", () => { send({ type: "openVault", returnAfter: true }); closeBar(tab); }));
+  } else {
+    const bad = b.accounts.filter(a => a.bad);
+    const named = (text, a) => b.accounts.length > 1 ? text + " for " + a.username : text;
+    const leaked = () => msg.append("Your password on ", site(), " is compromised",
+      el("small", "warn", (bad.length === 1 && b.accounts.length > 1 ? "For " + bad[0].username + ". " : "") + "It was found in a data leak or breach."));
+    if (b.rotating.length) {
+      msg.append("Changing your password on ", site(), el("small", null, "Fills your current password and a strong new one. Saved when you submit."));
+      for (const r of b.rotating)
+        out.push(button(b.rotating.length > 1 ? "Fill new password for " + r.username : "Fill new password", "accent", () => { send({ type: "fillRotation", tab, entry: r.id }); closeBar(tab); }));
+    } else if (b.newpw) {
+      if (bad.length) leaked();
+      else if (b.accounts.length) msg.append("New password for ", site(), "?", el("small", null, "Umbra fills a strong unique one and saves it when you submit."));
+      else msg.append("Use a strong password on ", site(), "?", el("small", null, "Unique to this site. Umbra saves it when you submit."));
+      for (const a of (bad.length ? bad : b.accounts))
+        out.push(button(named("Change password", a), "accent", () => { send({ type: "fillChange", tab, entry: a.id }); closeBar(tab); }));
+      out.push(button(b.accounts.length ? "New account" : "Use a strong password", b.accounts.length ? "" : "accent", () => { send({ type: "fillNew", tab }); closeBar(tab); }));
+    } else if (b.accounts.length) {
+      if (bad.length) leaked(); else msg.append("Sign in to ", site(), " as");
+      for (const a of b.accounts) out.push(button(a.username, "acct", () => { send({ type: "fill", tab, entry: a.id }); closeBar(tab); }));
+      for (const a of bad)
+        out.push(button(named("Change it now", a), "accent", () => { send({ type: "changePassword", entry: a.id }); closeBar(tab); }));
+    } else msg.append("No saved passwords for ", site());
+    out.push(button("Open vault", "ghost", () => send({ type: "openVault" })));
+  }
+  out.push(x);
+  return out;
+}
+$("#keybtn").onclick = () => {
+  if (bars.get(state.active)?.kind === "keybar") closeBar(state.active);
+  else send({ type: "keyMenu" });
+};
+
+function vaultPanel() {
+  const v = state.vault || { state: "none" };
+  const row = el("div", "vaultrow");
+  const mark = el("span", "mark ic"); mark.innerHTML = "&#xE72E;";
+  const lbl = el("div", "lbl");
+  const b = el("b", null, "Umbra Vault");
+  const sm = el("small");
+  if (v.state === "none") sm.textContent = "Not set up yet. Opens with a master password and a key file.";
+  else { const d = el("span", "dot" + (v.state === "unlocked" ? " on" : "")); sm.append(d, v.state === "unlocked" ? `Unlocked · ${v.count} saved` : "Locked"); }
+  lbl.append(b, sm);
+  row.append(mark, lbl);
+  if (v.state === "unlocked") row.append(button("Lock", "", () => send({ type: "lockVault" })));
+  row.append(button(v.state === "none" ? "Set up" : "Open", "accent", () => send({ type: "openVault" })));
+  return row;
+}
+
+function siteOf(url) {
+  try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) return ""; return u.hostname.replace(/^www\./, ""); } catch { return ""; }
+}
+function keepPanel(it, v) {
+  const list = (v || "").split(/[\s,]+/).filter(Boolean);
+  const save = arr => { setSetting(it.key, arr.join(", ")); buildSettings(); };
+  const box = document.createElement("div"); box.className = "keep";
+  if (it.noAdd && !list.length) return box;
+  const chips = document.createElement("div"); chips.className = "chips";
+  for (const d of list) {
+    const c = document.createElement("span"); c.className = "chip";
+    const t = document.createElement("span"); t.textContent = d;
+    const x = document.createElement("button"); x.className = "ic"; x.innerHTML = "&#xE8BB;"; x.title = "Remove";
+    x.onclick = () => save(list.filter(e => e !== d));
+    c.append(t, x); chips.appendChild(c);
+  }
+  if (it.noAdd) { box.append(chips); return box; }
+  if (!list.length) { const e = document.createElement("small"); e.className = "muted"; e.textContent = it.empty || "No sites: everything is wiped on close."; chips.appendChild(e); }
+  const row = document.createElement("div"); row.className = "keepadd";
+  const inp = document.createElement("input"); inp.className = "text"; inp.placeholder = "Add a domain, e.g. github.com"; inp.spellcheck = false;
+  const add = d => { d = d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, ""); if (/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d) && !list.includes(d)) save([...list, d]); };
+  const bad = document.createElement("small"); bad.className = "muted"; bad.style.display = "none"; bad.textContent = "Enter a site like github.com";
+  const tryAdd = v => {
+    const d = v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
+    if (/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d)) add(v); else bad.style.display = "";
+  };
+  inp.onkeydown = e => { if (e.key === "Enter") tryAdd(inp.value); };
+  row.appendChild(inp);
+  const cur = siteOf(activeTab()?.url || "");
+  const curOk = cur && !list.some(d => cur === d || cur.endsWith("." + d));
+  const b = document.createElement("button"); b.className = "btn";
+  const label = () => { b.textContent = inp.value.trim() || !curOk ? "Add" : "Add " + cur; b.disabled = !inp.value.trim() && !curOk; bad.style.display = "none"; };
+  b.title = it.addTitle || "Stay signed in on the site you typed, or the current one";
+  b.onclick = () => inp.value.trim() ? tryAdd(inp.value) : curOk && add(cur);
+  inp.oninput = label; label();
+  row.appendChild(b);
+  box.append(chips, row, bad);
+  return box;
+}
+
+let diagCache = null;
+function diagPanel() {
+  const box = document.createElement("div"); box.style.flex = "1";
+  const head = document.createElement("div"); head.style.display = "flex"; head.style.alignItems = "center"; head.style.gap = "10px";
+  head.innerHTML = `<div class="lbl"><b>Media capabilities</b><small>Codecs, hardware decoding and DRM this engine reports</small></div>`;
+  const btn = document.createElement("button"); btn.className = "btn"; btn.textContent = diagCache ? "Re-run" : "Run check";
+  head.appendChild(btn); box.appendChild(head);
+  const out = document.createElement("div"); box.appendChild(out);
+  if (diagCache) out.appendChild(diagCache);
+  btn.onclick = async () => { btn.disabled = true; btn.textContent = "Checking…"; diagCache = await runDiag(); out.textContent = ""; out.appendChild(diagCache); btn.disabled = false; btn.textContent = "Re-run"; };
+  return box;
+}
+
+async function runDiag() {
+  const mc = navigator.mediaCapabilities;
+  const video = [
+    ["AV1 4K 60fps 10-bit", 'video/mp4; codecs="av01.0.13M.10"', 3840, 2160, 60],
+    ["VP9 4K 60fps HDR (profile 2)", 'video/webm; codecs="vp09.02.51.10.01.09.16.09.00"', 3840, 2160, 60],
+    ["HEVC / H.265 4K", 'video/mp4; codecs="hvc1.1.6.L153.B0"', 3840, 2160, 30],
+    ["HEVC Main 10 4K HDR", 'video/mp4; codecs="hvc1.2.4.L153.B0"', 3840, 2160, 30],
+    ["H.264 1080p 60fps", 'video/mp4; codecs="avc1.64002A"', 1920, 1080, 60],
+  ];
+  const audio = [
+    ["Opus (stereo)", 'audio/webm; codecs="opus"', 2],
+    ["Opus 5.1 surround", 'audio/mp4; codecs="opus"', 6],
+    ["AAC-LC", 'audio/mp4; codecs="mp4a.40.2"', 2],
+    ["FLAC (lossless)", 'audio/mp4; codecs="flac"', 2],
+    ["Dolby Digital Plus (E-AC-3)", 'audio/mp4; codecs="ec-3"', 6],
+    ["MP3", "audio/mpeg", 2],
+  ];
+  const rows = [];
+  for (const [name, type, w, h, fps] of video) {
+    let res = { supported: false };
+    try { res = await mc.decodingInfo({ type: "media-source", video: { contentType: type, width: w, height: h, bitrate: 20e6, framerate: fps } }); } catch {}
+    rows.push([name, !res.supported ? ["no", "Not supported"] : res.powerEfficient ? ["hw", "Hardware"] : ["sw2", "Software"]]);
+  }
+  for (const [name, type, ch] of audio) {
+    let res = { supported: false };
+    try { res = await mc.decodingInfo({ type: "media-source", audio: { contentType: type, channels: String(ch), bitrate: 256000, samplerate: 48000 } }); } catch {}
+    rows.push([name, res.supported ? ["hw", "Supported"] : ["no", "Not supported"]]);
+  }
+  const drm = [
+    ["Widevine", "com.widevine.alpha"],
+    ["PlayReady", "com.microsoft.playready.recommendation"],
+    ["PlayReady hardware (SL3000)", "com.microsoft.playready.recommendation.3000"],
+    ["ClearKey", "org.w3.clearkey"],
+  ];
+  const cfg = [{ initDataTypes: ["cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }];
+  for (const [name, ks] of drm) {
+    let ok = false;
+    try { await navigator.requestMediaKeySystemAccess(ks, cfg); ok = true; } catch {}
+    rows.push([name + " DRM", ok ? ["hw", "Available"] : ["no", "Unavailable"]]);
+  }
+  let rate = "?";
+  try { const ac = new AudioContext(); rate = (ac.sampleRate / 1000).toFixed(1) + " kHz"; ac.close(); } catch {}
+  rows.push(["Audio output mix rate", ["hw", rate]]);
+  rows.push(["HDR display", matchMedia("(dynamic-range: high)").matches ? ["hw", "Yes"] : ["no", "No / off"]]);
+  const table = document.createElement("table"); table.className = "diag"; table.style.marginTop = "10px";
+  for (const [name, [cls, text]] of rows) {
+    const tr = document.createElement("tr");
+    const a = document.createElement("td"); a.textContent = name;
+    const b = document.createElement("td"); b.innerHTML = `<span class="dot ${cls}"></span>`; b.append(text);
+    tr.append(a, b); table.appendChild(tr);
+  }
+  return table;
+}
+
+function aboutPanel() {
+  const box = document.createElement("div"); box.style.flex = "1";
+  box.innerHTML = `<div class="lbl"><b></b><small></small></div>
+  <div class="updrow" style="display:flex;align-items:center;gap:10px;margin-top:10px"><small class="muted" style="flex:1;white-space:normal"></small></div>
+  <div class="lbl" style="margin-top:10px"><small style="white-space:normal">Free and open source (GPL-3.0), made by Studio Black. No ads, no accounts, nothing sold.</small></div>
+  <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+    <button class="btn accent" data-url="https://ko-fi.com/studioblack">Support Umbra on Ko-fi</button>
+    <button class="btn" data-url="https://github.com/YoItSoul/Sub-Umbra-Browser">Source code</button>
+    <button class="btn" id="fpreport">Antivirus flagged Umbra?</button>
+  </div>
+  <div class="kbd" style="margin-top:12px">
+    <kbd>Ctrl+T</kbd><span>New tab</span><kbd>Ctrl+Shift+T</kbd><span>Reopen closed tab</span>
+    <kbd>Ctrl+W</kbd><span>Close tab</span><kbd>Ctrl+Tab</kbd><span>Next tab</span>
+    <kbd>Ctrl+1…9</kbd><span>Jump to tab</span><kbd>Ctrl+L</kbd><span>Address bar</span>
+    <kbd>Ctrl+F</kbd><span>Find in page</span><kbd>F11</kbd><span>Full screen</span>
+    <kbd>Ctrl+Shift+N</kbd><span>New ghost tab</span><kbd>Ctrl+H</kbd><span>History</span>
+    <kbd>Ctrl+,</kbd><span>Settings</span><kbd>F12</kbd><span>Developer tools</span>
+  </div>`;
+  const engineLine = v => { box.querySelector("small").textContent = `Engine: Chromium ${v}` + (state.args ? `\nFlags: ${state.args}` : ""); };
+  engineLine("");
+  navigator.userAgentData?.getHighEntropyValues(["fullVersionList"]).then(h => {
+    const c = (h.fullVersionList || []).find(b => b.brand === "Chromium");
+    if (c) engineLine(c.version);
+  }).catch(() => {});
+  box.querySelector("small").style.whiteSpace = "pre-wrap";
+  box.querySelector("small").style.overflowWrap = "anywhere";
+  box.style.minWidth = "0";
+  box.querySelector(".lbl b").textContent = "Sub Umbra Browser " + (state.appVersion || "");
+  const up = state.upd, row = box.querySelector(".updrow"), line = row.querySelector("small");
+  if (!up) send({ type: "updGet" });
+  const st = up?.state || "";
+  line.textContent = {
+    checking: "Checking for updates...",
+    downloading: `Downloading Umbra ${up?.next || "update"}...`,
+    ready: `Umbra ${up?.next} is ready. It installs when you close Umbra.`,
+    latest: "Umbra is up to date.",
+    failed: up?.error || "The update check didn't finish.",
+    nokey: "Updates aren't set up in this build.",
+  }[st] || "";
+  if (st === "ready") row.append(button("Restart to update", "accent", () => send({ type: "updRestart" })));
+  else if (st !== "nokey") { const b = button("Check for updates", "", () => send({ type: "updCheck" })); b.disabled = st === "checking" || st === "downloading"; row.append(b); }
+  box.querySelector("#fpreport").onclick = () => { send({ type: "reportFalseAlert" }); toggleDrawer(false); };
+  for (const b of box.querySelectorAll("button[data-url]")) b.onclick = () => { send({ type: "newTab", url: b.dataset.url }); toggleDrawer(false); };
+  return box;
+}
+
+function applyLook() {
+  const s = state.settings;
+  if (s.accent) document.documentElement.style.setProperty("--accent", s.accent);
+  document.body.classList.toggle("solid", s.backdrop === "solid");
+}
+
+let toastTimer = 0;
+function toast(text) {
+  const drawer = document.body.classList.contains("drawer");
+  const t = $(drawer ? "#toast" : "#ptoast"), other = $(drawer ? "#ptoast" : "#toast");
+  other.classList.remove("on");
+  t.textContent = text; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), Math.min(6000, 2200 + text.length * 35));
+}
+
+let bmPath = [], bmSeq = 0;
+function bmIds(nodes) {
+  for (const n of nodes) {
+    if (!n.id) n.id = "b" + Date.now().toString(36) + (bmSeq++).toString(36);
+    if (n.type === "folder") bmIds(n.children || (n.children = []));
+  }
+}
+function bmWalk(nodes, fn, parent = null) {
+  for (const n of nodes) {
+    if (fn(n, parent) === false) return false;
+    if (n.type === "folder" && bmWalk(n.children, fn, n) === false) return false;
+  }
+}
+function bmFind(id) { let r = null; bmWalk(state.bm, (n, p) => { if (n.id === id) { r = { node: n, parent: p }; return false; } }); return r; }
+function bmByUrl(url) { let r = null; if (url) bmWalk(state.bm, n => { if (n.type === "url" && n.url === url) { r = n; return false; } }); return r; }
+function bmRemove(id) { const f = bmFind(id); if (!f) return; const l = f.parent ? f.parent.children : state.bm; l.splice(l.indexOf(f.node), 1); }
+function bmContains(folder, id) { let hit = false; bmWalk(folder.children, n => { if (n.id === id) { hit = true; return false; } }); return hit; }
+function bmCount(folder) { let c = 0; bmWalk(folder.children, n => { if (n.type === "url") c++; }); return c; }
+function setBookmarks(items) { state.bm = items; bmIds(state.bm); bmPath = bmPath.filter(id => bmFind(id)); renderBookmarks(); renderToolbar(); }
+function bmSave() { send({ type: "bookmarksSave", items: state.bm }); bmPath = bmPath.filter(id => bmFind(id)); renderBookmarks(); renderToolbar(); }
+
+function hueOf(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function bmAvatar(url) {
+  let h = ""; try { h = new URL(url).hostname.replace(/^www\./, ""); } catch {}
+  const a = el("span", "av", h[0] || "?"), hu = hueOf(h);
+  a.style.background = `linear-gradient(150deg, hsl(${hu} 45% 46%), hsl(${(hu + 30) % 360} 40% 28%))`;
+  return a;
+}
+function bmIcon(code, cls) { const i = el("span", "ic" + (cls ? " " + cls : "")); i.innerHTML = code; return i; }
+function bmItem(n) {
+  const b = el("button", "bm" + (n.type === "folder" ? " folder" : ""));
+  if (n.type === "folder") {
+    b.append(bmIcon("&#xE8B7;", "f"), el("span", "t", n.name || "Folder"), bmIcon("&#xE76C;", "chev"));
+    b.title = n.name;
+    b.onclick = () => { bmPath.push(n.id); renderBookmarks(); };
+  } else {
+    b.append(bmAvatar(n.url), el("span", "t", n.name || n.url));
+    b.title = (n.name ? n.name + "\n" : "") + n.url;
+    b.onclick = e => openBm(n, e.ctrlKey || e.shiftKey);
+    b.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
+    b.onauxclick = e => { if (e.button === 1) { e.preventDefault(); openBm(n, true); } };
+  }
+  b.oncontextmenu = e => { e.preventDefault(); bmEdit(n.id); };
+  return b;
+}
+function openBm(n, newTab) { send(newTab ? { type: "newTab", url: n.url } : { type: "navigate", text: n.url }); }
+function renderBookmarks() {
+  const bar = $("#bmbar");
+  const show = state.settings.bookmarksBar === true && state.bm.length > 0;
+  if (document.body.classList.contains("hasbm") !== show) { document.body.classList.toggle("hasbm", show); reportLayout(); }
+  bar.textContent = "";
+  if (!show) return;
+  let list = state.bm;
+  if (bmPath.length) {
+    const back = el("button", "bm crumb");
+    back.append(bmIcon("&#xE72B;"), el("span", "t", bmPath.map(id => bmFind(id).node.name).join("  /  ")));
+    back.title = "Back (right-click the folder name to rename it)";
+    back.onclick = () => { bmPath.pop(); renderBookmarks(); };
+    back.oncontextmenu = e => { e.preventDefault(); bmEdit(bmPath[bmPath.length - 1]); };
+    bar.append(back, el("span", "sep"));
+    list = bmFind(bmPath[bmPath.length - 1]).node.children;
+    if (!list.length) bar.append(el("span", "bm", "This folder is empty"));
+  }
+  for (const n of list) bar.append(bmItem(n));
+}
+$("#bmbar").addEventListener("wheel", e => { if (e.deltaY) { $("#bmbar").scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+
+const isWeb = u => /^https?:\/\//i.test(u || "");
+function renderStar(t) {
+  const web = isWeb(t.url);
+  document.body.classList.toggle("canstar", web);
+  const hit = web && bmByUrl(t.url);
+  const s = $("#starbtn");
+  s.classList.toggle("on", !!hit);
+  s.querySelector(".ic").innerHTML = hit ? "&#xE735;" : "&#xE734;";
+  s.title = hit ? "Edit bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)";
+  $("#pretty").style.right = (14 + (web ? 31 : 0) + (document.body.classList.contains("haspw") ? 31 : 0)) + "px";
+}
+function starClicked() {
+  const t = activeTab();
+  if (!t || !isWeb(t.url)) return;
+  let n = bmByUrl(t.url);
+  if (!n) { n = { type: "url", name: t.title || t.url, url: t.url }; bmIds([n]); state.bm.push(n); bmSave(); }
+  bmEdit(n.id);
+}
+$("#starbtn").onclick = starClicked;
+
+function bmEdit(id) {
+  if (!bmFind(id)) return;
+  bars.set(state.active, { kind: "bm", tab: state.active, id, del: false });
+  renderInfobar();
+  setTimeout(() => { const i = $("#infobar input.bmname"); if (i) { i.focus(); i.select(); } }, 30);
+}
+function bmFolders() {
+  const out = [["", "Bookmarks bar", 0]];
+  const rec = (nodes, d) => { for (const n of nodes) if (n.type === "folder") { out.push([n.id, n.name, d]); rec(n.children, d + 1); } };
+  rec(state.bm, 1);
+  return out;
+}
+function bmEditorContent(b) {
+  const f = bmFind(b.id);
+  if (!f) { setTimeout(() => closeBar(b.tab)); return []; }
+  const n = f.node, isFolder = n.type === "folder";
+  const icon = bmIcon(isFolder ? "&#xE8B7;" : "&#xE735;", "key");
+  const msg = el("span", "msg", isFolder ? "Folder" : "Bookmark"); msg.style.flex = "none"; msg.style.minWidth = "0";
+  const name = el("input", "bmname"); name.value = n.name || ""; name.placeholder = "Name"; name.spellcheck = false;
+  const where = el("select", "pick"); where.title = "Folder";
+  for (const [id, label, d] of bmFolders()) {
+    if (isFolder && (id === n.id || bmContains(n, id))) continue;
+    const o = el("option", null, "\u2003".repeat(d) + label); o.value = id; where.append(o);
+  }
+  where.value = f.parent ? f.parent.id : "";
+  const apply = () => {
+    n.name = name.value.trim() || (isFolder ? "Folder" : n.url);
+    if (where.value !== (f.parent ? f.parent.id : "")) {
+      bmRemove(n.id);
+      (where.value ? bmFind(where.value).node.children : state.bm).push(n);
+    }
+  };
+  const done = () => { apply(); bmSave(); closeBar(b.tab); };
+  name.onkeydown = e => { if (e.key === "Enter") done(); if (e.key === "Escape") closeBar(b.tab); };
+  const out = [icon, msg, name, where, button("Done", "accent", done)];
+  if (!isFolder) out.push(button("New folder", "ghost", () => {
+    apply();
+    const nf = { type: "folder", name: "New folder", children: [] }; bmIds([nf]);
+    const at = bmFind(n.id), list = at.parent ? at.parent.children : state.bm;
+    list.splice(list.indexOf(n), 1, nf); nf.children.push(n);
+    bmSave(); bmEdit(nf.id);
+  }));
+  const count = isFolder ? bmCount(n) : 0;
+  out.push(button(b.del ? `Delete the folder and its ${count} bookmark${count === 1 ? "" : "s"}?` : "Remove", "ghost danger", () => {
+    if (isFolder && count && !b.del) { bars.set(b.tab, { ...b, del: true }); renderInfobar(); return; }
+    bmRemove(n.id); bmSave(); closeBar(b.tab);
+  }));
+  const x = el("button", "x ic"); x.innerHTML = "&#xE8BB;"; x.title = "Close"; x.onclick = () => closeBar(b.tab);
+  out.push(x);
+  return out;
+}
+
+function mergeImport(source, items) {
+  const have = new Set(); bmWalk(state.bm, n => { if (n.type === "url") have.add(n.url); });
+  const prune = nodes => nodes.filter(n => {
+    if (n.type === "url") { if (have.has(n.url)) return false; have.add(n.url); return true; }
+    n.children = prune(n.children || []); return n.children.length > 0;
+  });
+  const fresh = prune(items);
+  let count = 0; bmWalk(fresh, n => { if (n.type === "url") count++; });
+  if (!count) { toast("Nothing new to import from " + source + "."); return; }
+  bmIds(fresh);
+  if (!state.bm.length) state.bm.push(...fresh);
+  else { const f = { type: "folder", name: "From " + source, children: fresh }; bmIds([f]); state.bm.push(f); }
+  bmSave();
+  toast(`Imported ${count} bookmark${count === 1 ? "" : "s"} from ${source}.` + (state.settings.bookmarksBar === true ? "" : " The bookmarks bar is off; turn it on in Settings to see them."));
+  if (document.body.classList.contains("drawer")) buildSettings();
+}
+function bmImportPanel() {
+  const box = el("div"); box.style.flex = "1";
+  const lbl = el("div", "lbl");
+  lbl.append(el("b", null, "Import bookmarks"), el("small", null, state.importSources.length
+    ? "Copies bookmarks and folders, including Opera's Speed Dial. Ones you already have are skipped."
+    : "No other browsers were found on this PC."));
+  box.append(lbl);
+  if (state.importSources.length) {
+    const row = el("div", "imports");
+    for (const src of state.importSources) row.append(button("From " + src.name, "", () => send({ type: "bookmarkImport", source: src.id })));
+    box.append(row);
+  }
+  return box;
+}
+
+const PERMS = [
+  ["camera", "Camera", "&#xE714;"], ["microphone", "Microphone", "&#xE720;"], ["location", "Location", "&#xE81D;"],
+  ["notifications", "Notifications", "&#xEA8F;"], ["clipboard", "Read clipboard", "&#xE77F;"],
+  ["downloads", "Several downloads at once", "&#xE896;"], ["files", "Files on this PC", "&#xE8B7;"],
+  ["sensors", "Motion sensors", "&#xE957;"], ["midi", "MIDI devices", "&#xE8D6;"], ["fonts", "Installed fonts", "&#xE8D2;"],
+  ["windows", "Window placement", "&#xE737;"],
+];
+const PERM_MAIN = 5;
+const permLabel = id => (PERMS.find(p => p[0] === id) || [id, id])[1];
+const permIcon = id => (PERMS.find(p => p[0] === id) || [0, 0, "&#xE72E;"])[2];
+function originOf(url) { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : ""; } catch { return ""; } }
+function listJoin(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
+
+function permBarContent(b) {
+  const ic = el("span", "key ic"); ic.innerHTML = permIcon(b.kinds[0]);
+  const msg = el("span", "msg");
+  const verbs = b.kinds.map(k => ({ camera: "use your camera", microphone: "use your microphone", location: "know your location",
+    notifications: "send you notifications", clipboard: "read your clipboard", downloads: "download several files",
+    files: "open files on this PC", sensors: "use motion sensors", midi: "use MIDI devices", fonts: "see your installed fonts",
+    windows: "manage window placement" }[k] || k));
+  const uses = verbs.filter(v => v.startsWith("use ")).map(v => v.slice(4)), other = verbs.filter(v => !v.startsWith("use "));
+  msg.append(el("b", null, b.host), " wants to ", listJoin([...(uses.length ? ["use " + listJoin(uses)] : []), ...other]));
+  const answer = choice => { send({ type: "permAnswer", tab: b.tab, origin: b.origin, choice }); bars.delete(b.tab); renderInfobar(); };
+  const x = el("button", "x ic"); x.innerHTML = "&#xE8BB;"; x.title = "Not now"; x.onclick = () => answer("dismiss");
+  return [ic, msg, button("Allow", "accent", () => answer("allow")), button("Allow this time", "ghost", () => answer("once")),
+          button("Block", "ghost", () => answer("block")), x];
+}
+
+function setPerm(origin, kind, st) {
+  state.perms[origin] = { ...(state.perms[origin] || {}), [kind]: st };
+  if (st === "ask") delete state.perms[origin][kind];
+  send({ type: "setPerm", origin, kind, state: st });
+  buildSettings();
+}
+function permRow(origin, id) {
+  const cur = (state.perms[origin] || {})[id] || "ask";
+  const row = el("div", "row");
+  const lbl = el("div", "lbl permlbl"); const ic = el("span", "ic"); ic.innerHTML = permIcon(id);
+  lbl.append(ic, el("b", null, permLabel(id)));
+  const seg = el("div", "seg small");
+  for (const [v, t] of [["ask", "Ask"], ["allow", "Allow"], ["block", "Block"]]) {
+    const b = el("button", v === cur ? "on" : "", t); b.onclick = () => setPerm(origin, id, v); seg.append(b);
+  }
+  row.append(lbl, seg);
+  return row;
+}
+function siteSection() {
+  const t = activeTab(); const origin = t && originOf(t.url);
+  if (!origin) return null;
+  const host = new URL(origin).hostname;
+  const wrap = el("div", "section site"); wrap.id = "siteSection";
+  const h = el("h2"); h.append("This site", el("span", "sitehost", host)); wrap.append(h);
+  const card = el("div", "card");
+  const set = state.perms[origin] || {};
+  PERMS.forEach(([id], i) => { if (i < PERM_MAIN || set[id]) card.append(permRow(origin, id)); });
+  const snd = el("div", "row"); const sl = el("div", "lbl permlbl"); const si = el("span", "ic"); si.innerHTML = t.muted ? "&#xE74F;" : "&#xE767;";
+  sl.append(si, el("b", null, "Sound"), el("small", null, "This tab"));
+  const sw = el("button", "switch" + (t.muted ? "" : " on")); sw.onclick = () => send({ type: "mute", id: t.id });
+  snd.append(sl, sw); card.append(snd);
+  const listHas = (key, site) => (state.settings[key] || "").split(/[\s,]+/).filter(Boolean).some(d => site === d || site.endsWith("." + d));
+  const listSet = (key, site, on) => {
+    const list = (state.settings[key] || "").split(/[\s,]+/).filter(Boolean);
+    setSetting(key, (on ? [...list, site] : list.filter(d => !(site === d || site.endsWith("." + d)))).join(", "));
+    setTimeout(buildSettings, 50);
+  };
+  const switchRow = (icon, label, hint, on, fn) => {
+    const r = el("div", "row"); const l = el("div", "lbl permlbl"); const i = el("span", "ic"); i.innerHTML = icon;
+    l.append(i, el("b", null, label)); if (hint) l.append(el("small", null, hint));
+    const sw = el("button", "switch" + (on ? " on" : "")); sw.onclick = fn;
+    r.append(l, sw); return r;
+  };
+  {
+    const site = siteOf(t.url);
+    const awake = listHas("awakeSites", site);
+    card.append(switchRow("&#xE7E8;", "Keep awake", "Never sleep or unload this site's tabs", awake, () => listSet("awakeSites", site, !awake)));
+    if (state.settings.adBlock) {
+      const allowed = listHas("adAllowSites", site);
+      const n = t.adsBlocked || 0;
+      card.append(switchRow("&#xE8F8;", "Block ads", allowed ? "Ads allowed on this site" : n ? `${n} blocked on this page` : "Nothing to block on this page",
+        !allowed, () => listSet("adAllowSites", site, !allowed)));
+    }
+  }
+  if (state.settings.wipeOnClose) {
+    const site = siteOf(t.url);
+    const list = (state.settings.keepSites || "").split(/[\s,]+/).filter(Boolean);
+    const kept = list.some(d => site === d || site.endsWith("." + d));
+    const kr = el("div", "row"); const kl = el("div", "lbl permlbl"); const ki = el("span", "ic"); ki.innerHTML = "&#xE72E;";
+    kl.append(ki, el("b", null, "Stay signed in"), el("small", null, "Keep this site's login when Umbra clears data on close"));
+    const ksw = el("button", "switch" + (kept ? " on" : ""));
+    ksw.onclick = () => { setSetting("keepSites", (kept ? list.filter(d => !(site === d || site.endsWith("." + d))) : [...list, site]).join(", ")); setTimeout(buildSettings, 50); };
+    kr.append(kl, ksw); card.append(kr);
+  }
+  if (Object.keys(set).length) {
+    const rr = el("div", "row"); rr.append(el("div", "lbl"), button("Reset permissions", "", () => { delete state.perms[origin]; send({ type: "resetPerms", origin }); buildSettings(); }));
+    card.append(rr);
+  }
+  wrap.append(card);
+  return wrap;
+}
+function permSitesPanel() {
+  const box = el("div"); box.style.flex = "1";
+  const lbl = el("div", "lbl"); lbl.append(el("b", null, "Site permissions"));
+  const sites = Object.entries(state.perms).filter(([, v]) => Object.keys(v).length);
+  lbl.append(el("small", null, sites.length ? "Sites you've allowed or blocked. To change the current site, click the icon at the left of the address bar." : "No site has been allowed or blocked anything yet."));
+  box.append(lbl);
+  for (const [origin, v] of sites.sort()) {
+    const r = el("div", "permsite");
+    const txt = el("div", "ps");
+    txt.append(el("b", null, origin.replace(/^https:\/\//, "")),
+      el("small", null, Object.entries(v).map(([k, s]) => permLabel(k) + ": " + (s === "allow" ? "allowed" : "blocked")).join(" · ")));
+    const x = el("button", "x ic"); x.innerHTML = "&#xE74D;"; x.title = "Reset";
+    x.onclick = () => { delete state.perms[origin]; send({ type: "resetPerms", origin }); buildSettings(); };
+    r.append(txt, x); box.append(r);
+  }
+  return box;
+}
+$("#sec").onclick = () => {
+  if (!originOf((activeTab() || {}).url)) return;
+  send({ type: "getPerms" });
+  toggleDrawer(true);
+  $("#scroll").scrollTop = 0;
+};
+
+const AGE_PRESETS = {
+  under6: { kidOnlyAllowed: true, kidDailyMinutes: 60, kidWeekendMinutes: 60, kidScreensOff: "19:00", kidScreensOn: "07:00", kidBreakEvery: 20, kidBreakMinutes: 5 },
+  "6to12": { kidOnlyAllowed: true, kidDailyMinutes: 120, kidWeekendMinutes: 180, kidScreensOff: "20:00", kidScreensOn: "07:00", kidBreakEvery: 30, kidBreakMinutes: 5 },
+  teen: { kidDailyMinutes: 180, kidWeekendMinutes: 240, kidScreensOff: "21:30", kidScreensOn: "06:30", kidBreakEvery: 45, kidBreakMinutes: 5 },
+};
+const minuteOpts = [[0, "No limit"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"], [90, "1.5 hours"], [120, "2 hours"], [180, "3 hours"], [240, "4 hours"]];
+const WELL_SCHEMA = [
+  { key: "kidAge", label: "Age", hint: "Sets recommended limits below (AAP / WHO guidance). You can still adjust each one.", type: "seg", col: true,
+    options: [["under6", "Under 6"], ["6to12", "6 to 12"], ["teen", "13+"]] },
+  { key: "kidDailyMinutes", label: "Daily screen time", hint: "School days", type: "select", options: minuteOpts },
+  { key: "kidWeekendMinutes", label: "Weekend screen time", type: "select", options: minuteOpts },
+  { key: "kidBedtimeOn", label: "Bedtime", hint: "Screens off an hour before sleep helps kids fall asleep (AAP)", type: "toggle" },
+  { key: "kidScreensOff", label: "Screens off at", type: "time", showIf: s => s.kidBedtimeOn },
+  { key: "kidScreensOn", label: "Screens on again at", type: "time", showIf: s => s.kidBedtimeOn },
+  { key: "kidBreakEvery", label: "Breaks", hint: "Look away, move, go outside. Outdoor time protects kids' eyesight.", type: "select",
+    options: [[0, "Off"], [20, "Every 20 minutes"], [30, "Every 30 minutes"], [45, "Every 45 minutes"], [60, "Every hour"]] },
+  { key: "kidBreakMinutes", label: "Break length", type: "select", options: [[2, "2 minutes"], [5, "5 minutes"], [10, "10 minutes"]], showIf: s => s.kidBreakEvery > 0 },
+  { key: "kidPauseSites", label: "Pause before opening", hint: "A 10-second pause with a \"Never mind\" button. In a study this cut app opens by more than half.", type: "keep", col: true,
+    empty: "None.", addTitle: "Add the current site" },
+  { key: "kidHideFeeds", label: "Calm YouTube", hint: "No autoplay, Shorts open as normal videos, no recommendation feeds or end screens", type: "toggle", restart: true },
+  { key: "kidGrayscale", label: "Grayscale", hint: "Makes feeds less attention-grabbing", type: "select", options: [["off", "Off"], ["evening", "In the evening"], ["always", "Always"]] },
+  { key: "kidGrayAmount", label: "Amount", hint: "Left: softer colors. Right: fully gray.", type: "range", min: 10, max: 100, step: 5,
+    showIf: s => s.kidGrayscale !== "off" },
+  { key: "kidEveningDim", label: "Dim in the evening", hint: "Dimmer, warmer pages in the two hours before screens off", type: "toggle" },
+  { key: "kidZoom", label: "Text size", hint: "Bigger text helps kids sit farther from the screen", type: "select", options: [[100, "Normal"], [110, "110%"], [125, "125%"], [150, "150%"]] },
+];
+function wellCard() {
+  const s = state.settings;
+  const card = el("div", "card");
+  for (const it of WELL_SCHEMA) {
+    if (it.showIf && !it.showIf(s)) continue;
+    const row = el("div", "row" + (it.col ? " col" : ""));
+    const lbl = el("div", "lbl"); lbl.append(el("b", null, it.label)); if (it.hint) lbl.append(el("small", null, it.hint));
+    row.append(lbl);
+    if (it.type === "time") {
+      const i = el("input", "text"); i.type = "time"; i.value = s[it.key] || ""; i.setAttribute("aria-label", it.label); i.style.width = "120px";
+      i.onchange = () => { if (/^\d\d:\d\d$/.test(i.value)) setSetting(it.key, i.value); };
+      row.append(i);
+    } else if (it.key === "kidAge") {
+      const g = el("div", "seg");
+      for (const [val, text] of it.options) {
+        const b = el("button", val === s.kidAge ? "on" : "", text);
+        b.onclick = () => { setSetting("kidAge", val); for (const [k, v] of Object.entries(AGE_PRESETS[val])) setSetting(k, v); buildSettings(); };
+        g.append(b);
+      }
+      row.append(g);
+    } else row.append(control(it, s));
+    card.append(row);
+  }
+  const wrap = el("div", "section"); wrap.append(el("h2", null, "Screen time"), card);
+  return wrap;
+}
+function usageCard() {
+  if (!kid.usageLoaded) { kid.usageLoaded = true; send({ type: "kidGetUsage" }); }
+  const days = Object.entries(kid.usage || {}).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7);
+  const box = el("div", "kidlist");
+  if (!days.length) box.append(el("small", "muted", "No screen time recorded yet."));
+  for (const [day, d] of days) {
+    const r = el("div", "usageday");
+    const label = new Date(day + "T12:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    const mins = Math.round((d.total || 0) / 60);
+    const top = Object.entries(d.sites || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k} ${Math.round(v / 60)}m`).join(" · ");
+    const bar = el("div", "ubar"); const fill = el("span"); fill.style.width = Math.min(100, mins / 2.4) + "%"; bar.append(fill);
+    const h = el("div", "uh"); h.append(el("b", null, label), el("span", null, mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} m` : `${mins} m`));
+    r.append(h, bar, el("small", null, top || "No sites"));
+    box.append(r);
+  }
+  return kidCard("This week", el("small", "muted", "Time counts only while Umbra is in front and someone is using it."), box);
+}
+const kid = { history: [], log: [], logSeen: 0, msg: "", msgOk: false, histShown: 60 };
+const isKid = () => !!state.settings.kidMode;
+const isParent = () => !isKid() || !!state.settings.kidParent;
+function renderKid() {
+  const s = state.settings, b = $("#kidbtn");
+  document.body.classList.toggle("kid", isKid());
+  b.style.display = isKid() || s.kidReady ? "" : "none";
+  b.classList.toggle("on", isKid());
+  const n = (s.kidAlerts || 0) + (isKid() ? 0 : s.famUnseen || 0);
+  const badge = b.querySelector(".badge");
+  badge.textContent = n > 99 ? "99+" : String(n);
+  badge.style.display = n && isParent() ? "" : "none";
+  const w = state.kidWell;
+  b.querySelector(".kidlabel").textContent = isKid() && w && w.left >= 0 && w.left <= 15 && s.kidAge !== "under6" ? `${w.left} min left` : "Kid mode";
+  b.title = isKid() ? "Kid mode is on. Click for history, or a parent's code." : "Switch to kid mode" + (n ? ` (${n} new alert${n === 1 ? "" : "s"})` : "");
+  b.setAttribute("aria-label", b.title);
+}
+$("#kidbtn").onclick = () => {
+  if (!isKid()) {
+    const st = state.settings;
+    if (st.kidOnlyAllowed && !(st.kidAllowSites || "").trim() && !(st.kidAllowPages || "").trim()) {
+      toggleDrawer(true);
+      setTimeout(() => $("#scroll .starter")?.closest(".section")?.scrollIntoView({ block: "start" }), 50);
+      toast("Pick at least one site for your child first");
+      return;
+    }
+    send({ type: "kidEnter" }); toast("Switching to kid mode..."); return;
+  }
+  send({ type: "kidGetHistory" });
+  toggleDrawer(true); $("#scroll").scrollTop = 0;
+};
+const when = t => {
+  const d = new Date(t * 1000), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? time : d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + time;
+};
+function codeForm(label, buttonText, onSubmit, confirm) {
+  const f = el("form", "kidform");
+  const a = el("input", "text"); a.type = "password"; a.placeholder = label; a.autocomplete = "off"; a.setAttribute("aria-label", label);
+  const c = confirm ? el("input", "text") : null;
+  if (c) { c.type = "password"; c.placeholder = "Type it again"; c.autocomplete = "off"; c.setAttribute("aria-label", "Type the code again"); }
+  const go = button(buttonText, "accent", null); go.type = "submit";
+  f.onsubmit = e => {
+    e.preventDefault();
+    if (c && a.value !== c.value) { kid.msg = "The two codes don't match."; kid.msgOk = false; buildSettings(); return; }
+    onSubmit(a.value); a.value = ""; if (c) c.value = "";
+  };
+  f.append(a); if (c) f.append(c); f.append(go);
+  return f;
+}
+function kidMsg() {
+  if (!kid.msg) return null;
+  const m = el("div", "kidmsg" + (kid.msgOk ? " ok" : ""), kid.msg); m.setAttribute("role", "status");
+  return m;
+}
+function historyList(canClear) {
+  const box = el("div", "kidlist");
+  const items = kid.history.slice().reverse();
+  if (!items.length) box.append(el("small", "muted", "No pages yet."));
+  for (const h of items.slice(0, kid.histShown)) {
+    const r = el("button", "kidrow"); r.type = "button";
+    let host = ""; try { host = new URL(h.url).hostname.replace(/^www\./, ""); } catch {}
+    const t = el("div", "kt"); t.append(el("b", null, h.title || host), el("small", null, host + " · " + when(h.time)));
+    r.append(t); r.title = h.url;
+    r.onclick = () => { send({ type: "navigate", text: h.url }); toggleDrawer(false); };
+    box.append(r);
+  }
+  if (items.length > kid.histShown) box.append(button("Show more", "", () => { kid.histShown += 100; buildSettings(); }));
+  if (canClear && items.length) box.append(button("Clear kid history", "danger", () => send({ type: "kidClearHistory" })));
+  return box;
+}
+function requestRow(e) {
+  const r = el("div", "kidalert ask" + (e.done ? " done" : ""));
+  const head = el("div", "kah");
+  head.append(el("b", null, (e.done ? "Answered: " : "Request: ") + (e.title || e.url)), el("small", null, (e.url || "") + " · " + when(e.time)));
+  r.append(head);
+  if (e.channel) r.append(el("small", "muted", "YouTube channel: " + e.channel));
+  if (!e.done) {
+    const go = scope => send({ type: "kidAllowSite", url: e.url, scope, time: e.time, title: e.title || "" });
+    const row = el("div", "kidbtns");
+    row.append(button("Approve site", "accent", () => go("site")));
+    if (e.canPage) row.append(button("Just this page", "", () => go("page")));
+    if (e.canChannel) row.append(button("This channel", "", () => go("channel")));
+    row.append(button("Decline", "ghost", () => send({ type: "kidAskDone", time: e.time })));
+    r.append(row);
+  }
+  return r;
+}
+function requestList() {
+  const box = el("div", "kidlist");
+  const items = kid.log.filter(e => e.ask && !e.done).reverse();
+  if (!items.length) box.append(el("small", "muted", "No requests."));
+  for (const e of items.slice(0, 50)) box.append(requestRow(e));
+  return box;
+}
+function alertList() {
+  const box = el("div", "kidlist");
+  const items = kid.log.filter(e => !e.ask).reverse();
+  if (!items.length) box.append(el("small", "muted", "Nothing has been blocked."));
+  for (const e of items.slice(0, 200)) {
+    const r = el("div", "kidalert" + (e.shown ? " shown" : "") + (e.time > kid.logSeen ? " new" : ""));
+    const head = el("div", "kah");
+    head.append(el("b", null, (e.shown ? "Exposure: " : "") + (e.url || "(no address)")), el("small", null, when(e.time) + (e.time > kid.logSeen ? " · new" : "")));
+    const ul = el("ul");
+    for (const x of e.reasons || []) { const li = el("li"); li.append(el("span", null, x.neutral), el("small", null, x.detail)); ul.append(li); }
+    r.append(head, ul);
+    if (/^https?:/.test(e.url || "")) {
+      const allow = button("Approve site", "", () => send({ type: "kidAllowSite", url: e.url, scope: "site" }));
+      r.append(allow);
+    }
+    box.append(r);
+  }
+  if (items.length) box.append(button("Clear alerts", "danger", () => send({ type: "kidClearLog" })));
+  return box;
+}
+function kidCard(title, ...nodes) {
+  const wrap = el("div", "section"); wrap.append(el("h2", null, title));
+  const card = el("div", "card kidcard"); card.append(...nodes.filter(Boolean));
+  wrap.append(card); return wrap;
+}
+function kidDrawer(root) {
+  const s = state.settings;
+  const intro = el("div", "kidhero");
+  const ic = el("span", "ic"); ic.innerHTML = "&#xE716;";
+  intro.append(ic, el("div", null)); intro.lastChild.append(el("b", null, "Kid mode is on"), el("small", null, "Pages are filtered for kids. A parent's code is needed to change anything."));
+  root.append(kidCard("Kid mode", intro));
+  if (!kid.history.length) send({ type: "kidGetHistory" });
+  root.append(kidCard("History", historyList(false)));
+  const wait = s.kidLockWait || 0;
+  root.append(kidCard("Parent", el("small", "muted", wait ? `Too many wrong codes. Try again in ${Math.ceil(wait / 60)} min.` : "Enter the family code to see alerts, change settings or leave kid mode."),
+    wait ? null : codeForm("Family code", "Unlock", v => send({ type: "kidUnlock", pass: v })), kidMsg()));
+}
+function kidParentSection() {
+  const s = state.settings;
+  const nodes = [];
+  if (isKid()) {
+    nodes.push(el("small", "muted", "Parent access for 10 minutes. Settings below can be changed."),
+      el("div", "kidbtns"));
+    nodes[1].append(button("Leave kid mode", "accent", () => send({ type: "kidExit" })), button("Lock now", "", () => send({ type: "kidLock" })));
+  } else if (!s.kidReady) {
+    nodes.push(el("small", "muted", "Set a family code once. Then the kid-mode button in the toolbar switches Umbra into a filtered, locked mode in one click, and only this code switches it back."),
+      codeForm("New family code (6+ characters)", "Save code", v => send({ type: "kidSetCode", pass: v }), true));
+  } else {
+    nodes.push(el("small", "muted", "Pick the sites below, then switch. Kid mode uses its own profile: none of your tabs, sign-ins, bookmarks or passwords. Later, the kid-mode button in the toolbar switches in one click."));
+  }
+  if (s.kidReady || isKid()) {
+    const opts = el("div", "kidopts");
+    const sw = (key, label, hint) => {
+      const r = el("div", "row"); const l = el("div", "lbl"); l.append(el("b", null, label), el("small", null, hint));
+      const b = el("button", "switch" + (s[key] ? " on" : "")); b.setAttribute("role", "switch"); b.setAttribute("aria-checked", !!s[key]); b.setAttribute("aria-label", label);
+      b.onclick = () => { setSetting(key, !s[key]); buildSettings(); };
+      r.append(l, b); return r;
+    };
+    opts.append(sw("kidOnlyAllowed", "Approved sites only", "The safest setting: nothing opens unless a parent approved it. Kids can ask for more from the block page."),
+      sw("kidScreenLock", "Lock the screen", "Umbra fills the screen. No minimizing, closing or switching apps until a parent's code."),
+      sw("kidBlockSocial", "Block social sites with adult sections", "Reddit, X, Tumblr, Imgur, 4chan, random video chat"));
+    const lists = el("div", "kidopts");
+    if (s.kidOnlyAllowed) lists.append(starterPicker(s));
+    const al = el("div", "row col"); al.append(el("div", "lbl")); al.firstChild.append(el("b", null, "Approved sites"),
+      el("small", null, "The whole site opens. Searches and page checks still apply; the family DNS filter still applies."));
+    al.append(keepPanel({ key: "kidAllowSites", empty: "None.", addTitle: "Allow the current site" }, s.kidAllowSites));
+    const bl = el("div", "row col"); bl.append(el("div", "lbl")); bl.firstChild.append(el("b", null, "Blocked sites"), el("small", null, "Always blocked in kid mode"));
+    bl.append(keepPanel({ key: "kidBlockSites", empty: "None.", addTitle: "Block the current site" }, s.kidBlockSites));
+    lists.append(al, pagesPanel(s), bl);
+    nodes.push(opts, lists);
+    if (!isKid()) {
+      const none = s.kidOnlyAllowed && !(s.kidAllowSites || "").trim() && !(s.kidAllowPages || "").trim();
+      const go = el("div", "kidbtns");
+      const sb = button("Switch to kid mode", "accent", () => { send({ type: "kidEnter" }); toast("Switching to kid mode..."); });
+      sb.disabled = none;
+      go.append(sb);
+      if (none) go.append(el("small", "muted", "Tick at least one site above first."));
+      nodes.push(go);
+      const rm = button("Remove kid mode setup", "danger", () => {
+        if (!rm.dataset.armed) { rm.dataset.armed = "1"; rm.textContent = "Press again to remove"; setTimeout(() => { if (rm.isConnected) { delete rm.dataset.armed; rm.textContent = "Remove kid mode setup"; } }, 5000); return; }
+        send({ type: "kidRemoveCode" }); toast("Kid mode setup removed");
+      });
+      const changing = el("details", "kidchange"); changing.append(el("summary", null, "Change or remove the family code"),
+        codeForm("New family code", "Change code", v => send({ type: "kidSetCode", pass: v }), true), rm);
+      const wrap = el("div", "kidbtns"); wrap.append(changing); nodes.push(wrap);
+    }
+  }
+  nodes.push(kidMsg());
+  const out = [kidCard("Kid mode", ...nodes)];
+  const counts = `${s.kidAsks || 0}|${s.kidAlerts || 0}`;
+  if (kid.counts !== counts) { kid.counts = counts; kid.logLoaded = false; }
+  if ((s.kidReady || isKid()) && s.kidAsks) {
+    if (!kid.logLoaded) { kid.logLoaded = true; send({ type: "kidGetLog" }); }
+    out.push(kidCard(`Requests (${s.kidAsks})`, el("small", "muted", "Pages your child asked for. Approve the whole site, just that page, or a YouTube channel."), requestList()));
+  }
+  if (s.kidReady || isKid()) out.push(accountCard(s));
+  if (s.kidReady || isKid()) {
+    if (!kid.logLoaded) { kid.logLoaded = true; send({ type: "kidGetLog" }); }
+    if (!kid.histLoaded) { kid.histLoaded = true; send({ type: "kidGetHistory" }); }
+    out.push(kidCard("Kid alerts" + (s.kidAlerts ? ` (${s.kidAlerts} new)` : ""), el("small", "muted", "Every blocked page, search and download, with the reasons. Exposures are pages that opened for a moment before a page check blocked them."), alertList()));
+    out.push(kidCard("Kid history", historyList(true)));
+    out.push(wellCard());
+    out.push(usageCard());
+  }
+  return out;
+}
+function starterPicker(s) {
+  const r = el("div", "row col");
+  const l = el("div", "lbl"); l.append(el("b", null, "Starter sites"), el("small", null, "Popular sites made for kids. Nothing is approved until you tick it."));
+  const grid = el("div", "starter");
+  const list = (s.kidAllowSites || "").split(/[\s,]+/).filter(Boolean);
+  for (const k of s.kidStarter || []) {
+    const on = list.includes(k.host);
+    const b = el("button", on ? "on" : ""); b.type = "button"; b.setAttribute("aria-pressed", on);
+    const tick = el("span", "tick"); tick.innerHTML = "&#xE73E;";
+    const t = el("span"); t.append(el("b", null, k.name), el("small", null, k.about));
+    b.append(tick, t);
+    b.onclick = () => { setSetting("kidAllowSites", (on ? list.filter(x => x !== k.host) : [...list, k.host]).join(", ")); buildSettings(); };
+    grid.append(b);
+  }
+  r.append(l, grid);
+  return r;
+}
+function pagesPanel(s) {
+  const r = el("div", "row col");
+  const l = el("div", "lbl"); l.append(el("b", null, "Approved pages and channels"), el("small", null, "Approve them from a blocked page or a request. A single page or video is trusted completely."));
+  const list = (s.kidAllowPages || "").split(/[\s,]+/).filter(Boolean), names = s.kidPageNames || {};
+  const chips = el("div", "chips");
+  if (!list.length) chips.append(el("small", "muted", "None."));
+  for (const d of list) {
+    const c = el("span", "chip"); c.title = d;
+    const x = el("button", "ic"); x.innerHTML = "&#xE8BB;"; x.title = "Remove"; x.setAttribute("aria-label", "Remove " + (names[d] || d));
+    x.onclick = () => { setSetting("kidAllowPages", list.filter(e => e !== d).join(", ")); buildSettings(); };
+    c.append(el("span", null, names[d] || d), x);
+    chips.append(c);
+  }
+  r.append(l, chips);
+  return r;
+}
+const fam = { feed: [], seen: 0, msg: "", ok: false, invite: null, loaded: false };
+function famMsg() {
+  if (!fam.msg) return null;
+  const m = el("div", "kidmsg" + (fam.ok ? " ok" : ""), fam.msg); m.setAttribute("role", "status");
+  return m;
+}
+function textInput(placeholder, type) {
+  const i = el("input", "text"); i.type = type || "text"; i.placeholder = placeholder; i.autocomplete = "off"; i.setAttribute("aria-label", placeholder);
+  return i;
+}
+function famStatus(s) {
+  const r = el("div", "famstatus"), d = el("span", "dot");
+  const text = { ok: "Connected", offline: "Can't reach the sync server. Trying again.", proxy: "Can't sync through a SOCKS proxy." }[s.famStatus] || "Connecting...";
+  d.classList.toggle("ok", s.famStatus === "ok"); d.classList.toggle("off", s.famStatus === "offline" || s.famStatus === "proxy");
+  r.append(d, el("span", null, text));
+  return r;
+}
+function famRow(f) {
+  const e = f.e || {};
+  const r = el("div", "kidalert" + (e.ask ? " ask" : "") + (e.shown ? " shown" : "") + (f.done ? " done" : "") + (f.t > fam.seen ? " new" : ""));
+  const head = el("div", "kah");
+  let host = ""; try { host = new URL(e.url).hostname.replace(/^www[.]/, ""); } catch {}
+  const label = e.ask ? (f.done ? "Answered: " : "Request: ") + (e.title || host || e.url) : (e.shown ? "Exposure: " : "Blocked: ") + (host || e.url || "(no address)");
+  head.append(el("b", null, label), el("small", null, f.name + " · " + when(e.time || f.t) + (f.t > fam.seen ? " · new" : "")));
+  r.append(head);
+  if (e.url) r.append(el("small", "muted", e.url));
+  if (e.channel) r.append(el("small", "muted", "YouTube channel: " + e.channel));
+  if (!e.ask && (e.reasons || []).length) {
+    const ul = el("ul");
+    for (const x of e.reasons) { const li = el("li"); li.append(el("span", null, x.neutral), el("small", null, x.detail)); ul.append(li); }
+    r.append(ul);
+  }
+  const answer = (op, scope) => send({ type: "famAnswer", dev: f.dev, time: e.time, op, scope });
+  if (/^https?:/.test(e.url || "") && !f.done) {
+    const row = el("div", "kidbtns");
+    row.append(button("Approve site", e.ask ? "accent" : "", () => answer("approve", "site")));
+    if (e.ask && e.canPage) row.append(button("Just this page", "", () => answer("approve", "page")));
+    if (e.ask && e.canChannel) row.append(button("This channel", "", () => answer("approve", "channel")));
+    if (e.ask) row.append(button("Decline", "ghost", () => answer("decline")));
+    r.append(row);
+  }
+  return r;
+}
+function familySection() {
+  const s = state.settings;
+  if (!s.famOn) {
+    const nodes = [el("small", "muted", "Link your family's computers. A parent's computer shows what was blocked on a child's computer, and the child's requests, as they happen, and can answer them from there. Messages are encrypted on your devices: the sync server only passes sealed messages along. No account, email or password to make.")];
+    if (!s.kidReady) nodes.push(el("small", "muted", "First set a family code in Kid mode, above. It protects this device's place in the family."));
+    else {
+      const start = el("form", "kidform");
+      const n1 = textInput("Name for this computer (optional)"), p1 = textInput("Family code", "password");
+      const g1 = button("Start a family", "accent", null); g1.type = "submit";
+      start.onsubmit = e => { e.preventDefault(); send({ type: "famCreate", name: n1.value, pass: p1.value }); p1.value = ""; };
+      start.append(n1, p1, g1);
+      const join = el("form", "kidform");
+      const c2 = textInput("Invite code"), n2 = textInput("Name for this computer (optional)"), p2 = textInput("This computer's family code", "password");
+      const g2 = button("Join", "accent", null); g2.type = "submit";
+      join.onsubmit = e => { e.preventDefault(); send({ type: "famJoin", code: c2.value, name: n2.value, pass: p2.value }); p2.value = ""; };
+      join.append(c2, n2, p2, g2);
+      nodes.push(el("div", "famhead", "Start a family on this computer"), start,
+        el("div", "famhead", "Or join one with an invite code"), el("small", "muted", "Make the code on a parent's computer that's already in the family: Settings, Family, Add a device."), join);
+    }
+    nodes.push(famMsg());
+    return [kidCard("Family sync", ...nodes)];
+  }
+  const parent = s.famRole === "parent";
+  if (parent && !fam.loaded) { fam.loaded = true; send({ type: "famGet" }); }
+  else if (parent && s.famUnseen && document.body.classList.contains("drawer")) send({ type: "famSeen" });
+  if (fam.invite && (s.famDevices || []).length > fam.invite.devs) fam.invite = null;
+  const nodes = [famStatus(s), el("small", "muted", `This computer is ${s.famName}, ${parent ? "a parent's device: alerts and requests from the children's devices show up here." : "a child's device: kid-mode alerts and requests go to the parents' devices, and their approvals apply here."}`)];
+  const devs = el("div", "famdevs");
+  for (const d of (s.famDevices || []).slice().sort((a, b) => (b.me - a.me) || (a.name || "").localeCompare(b.name || ""))) {
+    const r = el("div", "famdev");
+    r.append(el("span", null, (d.name || "A device") + (d.me ? " (this computer)" : "")),
+      el("small", null, (d.role === "parent" ? "Parent" : "Child") + (d.kid ? ", in kid mode" : "") + (d.seen ? " · " + when(d.seen) : "")));
+    devs.append(r);
+  }
+  nodes.push(devs);
+  if (parent) {
+    if (!s.famCanSign) {
+      nodes.push(el("small", "muted", "Enter the family code to add devices or answer requests."), codeForm("Family code", "Unlock", v => send({ type: "kidUnlock", pass: v })));
+    } else {
+      const b = el("div", "kidbtns");
+      b.append(button("Add a child's device", "accent", () => send({ type: "famInvite", role: "child" })),
+        button("Add a parent's device", "", () => send({ type: "famInvite", role: "parent" })));
+      nodes.push(b);
+    }
+    if (fam.invite && fam.invite.until * 1000 > Date.now()) {
+      const iv = el("div", "faminvite");
+      const mins = Math.max(1, Math.round((fam.invite.until * 1000 - Date.now()) / 60000));
+      iv.append(el("small", "muted", fam.invite.role === "parent" ? "Invite for a parent's device" : "Invite for a child's device"),
+        el("code", null, fam.invite.code),
+        el("small", "muted", `On the other computer, open Umbra's Settings, Family, and type this code there. It works once, for the next ${mins} minute${mins === 1 ? "" : "s"}.` +
+          (fam.invite.role === "child" ? " Do it before making that computer's Windows account a kids' account." : "")));
+      nodes.push(iv);
+    }
+  }
+  const more = el("details", "kidchange");
+  const rn = el("form", "kidform"), ni = textInput("New name for this computer"), rg = button("Rename", "", null); rg.type = "submit";
+  rn.onsubmit = e => { e.preventDefault(); if (ni.value.trim()) send({ type: "famRename", name: ni.value.trim() }); };
+  rn.append(ni, rg);
+  more.append(el("summary", null, "Rename or leave"), rn, button("Leave the family", "danger", () => send({ type: "famLeave" })));
+  nodes.push(more, famMsg());
+  const out = [kidCard("Family sync", ...nodes)];
+  if (parent) {
+    const box = el("div", "kidlist");
+    const asks = fam.feed.filter(f => f.e && f.e.ask && !f.done).reverse();
+    const rest = fam.feed.filter(f => !(f.e && f.e.ask && !f.done)).reverse();
+    if (!asks.length && !rest.length) box.append(el("small", "muted", "Nothing yet. Blocks and requests from the children's devices appear here as they happen."));
+    for (const f of [...asks, ...rest].slice(0, 200)) box.append(famRow(f));
+    if (fam.feed.length) box.append(button("Clear family alerts", "danger", () => send({ type: "famClear" })));
+    out.push(kidCard("Family alerts" + (asks.length ? ` (${asks.length} waiting)` : ""), el("small", "muted", "Approving here applies on every device in the family."), box));
+  }
+  return out;
+}
+const GHOST_SVG = `<svg class="ghostico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6a5 5 0 0 0-5 5v7.6l1.65-1.15L6.3 14.2 8 13.05l1.7 1.15 1.65-1.15L13 14.2V6.6a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.15" cy="7" r=".95" fill="currentColor"/><circle cx="9.85" cy="7" r=".95" fill="currentColor"/></svg>`;
+const hist = { entries: [], loaded: false, shown: 150, q: "", msg: "", ok: false, form: "" };
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function dur(sec) {
+  const m = Math.max(1, Math.round(sec / 60));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h` + (m % 60 ? ` ${m % 60} min` : "");
+}
+function dayLabel(t) {
+  const d = new Date(t * 1000), now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+function histForm(label, buttonText, onSubmit, confirm) {
+  const f = el("form", "kidform");
+  const a = el("input", "text"); a.type = "password"; a.placeholder = label; a.autocomplete = "off"; a.setAttribute("aria-label", label);
+  const c = confirm ? el("input", "text") : null;
+  if (c) { c.type = "password"; c.placeholder = "Type it again"; c.autocomplete = "off"; c.setAttribute("aria-label", "Type the code again"); }
+  const go = button(buttonText, "accent", null); go.type = "submit";
+  f.onsubmit = e => {
+    e.preventDefault();
+    if (c && a.value !== c.value) { hist.msg = "The two codes don't match."; hist.ok = false; buildSettings(); return; }
+    onSubmit(a.value); a.value = ""; if (c) c.value = "";
+  };
+  f.append(a); if (c) f.append(c); f.append(go);
+  return f;
+}
+function histLockCard(s) {
+  const box = el("div", "histlock"), head = el("div", "lh"), ic = el("span", "ic");
+  head.append(ic);
+  const small = t => box.append(el("small", null, t));
+  if (!s.histLocked) {
+    ic.innerHTML = "&#xE785;"; head.append(el("span", null, "Accountability lock is off"));
+    box.append(head);
+    small("Have an accountability partner type a code here. Then history can't be cleared, entries can't be removed and the lock can't be turned off without that code.");
+    if (hist.form === "set") box.append(histForm("Code (your partner types it)", "Lock history", pass => send({ type: "histLockOn", pass }), true));
+    else { const r = el("div", "row2"); r.append(button("Set up the lock", "", () => { hist.form = "set"; hist.msg = ""; buildSettings(); })); box.append(r); }
+  } else if (!s.histUnlocked) {
+    ic.innerHTML = "&#xE72E;"; head.append(el("span", null, "History is locked"));
+    box.append(head);
+    small("Clearing history, removing entries and turning the lock off need the accountability code.");
+    if (s.histLockWait) small(`Too many tries. Try again in ${Math.ceil(s.histLockWait / 60)} min.`);
+    else if (hist.form === "unlock") box.append(histForm("Accountability code", "Unlock", pass => send({ type: "histUnlock", pass })));
+    else { const r = el("div", "row2"); r.append(button("Enter the code", "", () => { hist.form = "unlock"; hist.msg = ""; buildSettings(); })); box.append(r); }
+  } else {
+    ic.innerHTML = "&#xE785;"; head.append(el("span", null, "Unlocked for 10 minutes"));
+    box.append(head);
+    if (hist.form === "change") box.append(histForm("New code", "Save code", pass => send({ type: "histChangeCode", pass }), true));
+    const r = el("div", "row2");
+    r.append(button("Lock again", "", () => { hist.form = ""; send({ type: "histRelock" }); }));
+    if (hist.form !== "change") r.append(button("Change code", "", () => { hist.form = "change"; hist.msg = ""; buildSettings(); }));
+    r.append(button("Turn the lock off", "danger", () => { hist.form = ""; send({ type: "histLockOff" }); }));
+    box.append(r);
+  }
+  if (hist.msg) { const m = el("div", "kidmsg" + (hist.ok ? " ok" : ""), hist.msg); m.setAttribute("role", "status"); box.append(m); }
+  return box;
+}
+function fillHistList(list) {
+  const s = state.settings, canEdit = !s.histLocked || s.histUnlocked;
+  list.textContent = "";
+  const q = hist.q.trim().toLowerCase();
+  let items = hist.entries.slice().reverse();
+  if (q) items = items.filter(h => !h.ghost && ((h.title || "").toLowerCase().includes(q) || (h.url || "").toLowerCase().includes(q)));
+  if (!items.length) { list.append(el("small", "muted", q ? "Nothing matches." : "No history yet.")); return; }
+  let day = "";
+  for (const h of items.slice(0, hist.shown)) {
+    const d = dayLabel(h.t);
+    if (d !== day) { day = d; list.append(el("div", "histday", d)); }
+    const r = el("div", "histrow" + (h.ghost ? " ghostrec" : ""));
+    r.append(el("span", "ht", clock(h.t)));
+    let m;
+    if (h.ghost) {
+      m = el("div", "hm");
+      const b = el("b"); b.innerHTML = GHOST_SVG; b.append("Ghost browsing");
+      m.append(b, el("small", null, h.open ? "Still open" : `Until ${clock(h.end)} · ${dur(h.end - h.t)}`));
+      m.title = "Sites opened in ghost tabs are never recorded";
+    } else {
+      let hostName = ""; try { hostName = new URL(h.url).hostname.replace(/^www\./, ""); } catch {}
+      m = el("button", "hm"); m.type = "button"; m.title = h.url + "\nCtrl+click: open in a new tab";
+      m.append(el("b", null, h.title || hostName || h.url), el("small", null, hostName));
+      m.onclick = e => { if (e.ctrlKey) send({ type: "newTab", url: h.url }); else { send({ type: "navigate", text: h.url }); toggleDrawer(false); } };
+    }
+    r.append(m);
+    if (canEdit && !h.open) {
+      const x = el("button", "x ic"); x.type = "button"; x.innerHTML = "&#xE8BB;"; x.title = "Remove from history";
+      x.onclick = () => send({ type: "histRemove", t: h.t });
+      r.append(x);
+    } else r.append(el("span"));
+    list.append(r);
+  }
+  if (items.length > hist.shown) list.append(button("Show more", "", () => { hist.shown += 300; fillHistList(list); }));
+}
+function historySection(s) {
+  if (!hist.loaded) { hist.loaded = true; send({ type: "histGet" }); }
+  const out = [histLockCard(s)];
+  const q = textInput("Search history"); q.classList.add("histsearch"); q.value = hist.q;
+  q.oninput = () => { hist.q = q.value; const l = $("#histlist"); if (l) fillHistList(l); };
+  const list = el("div", "histlist"); list.id = "histlist";
+  fillHistList(list);
+  out.push(q, list);
+  const canEdit = !s.histLocked || s.histUnlocked;
+  if (hist.entries.length && canEdit) {
+    const r = el("div", "row2"); r.style.marginTop = "8px";
+    r.append(button("Clear history", "danger", () => send({ type: "histClear" })));
+    out.push(r);
+  }
+  return out;
+}
+
+function accountCard(s) {
+  const nodes = [];
+  const needCode = !s.codeActive;
+  if (s.kidAccount) {
+    nodes.push(el("div", "acctok", s.acctShell ? "This is a kids' account. Umbra is the whole screen." : "This is a kids' account. Sign out and back in to finish."),
+      el("small", "muted", "Task Manager, the registry editor and the command prompt are off for this account. Releasing it needs a parent's Windows password."));
+    if (!needCode) { const b = el("div", "kidbtns"); b.append(button("Release this account", "danger", () => send({ type: "acctRelease" }))); nodes.push(b); }
+  } else if (s.acctAdmin) {
+    nodes.push(el("small", "muted", "The strongest lock: a separate Windows account for your child where Umbra replaces the desktop. No taskbar, no Start menu, no File Explorer, and Task Manager is off, so Ctrl+Alt+Del can't get around it. Your own account is never changed."));
+    const ol = el("ol", "acctsteps");
+    ol.append(el("li", null, s.acctShared ? "Umbra is installed for all accounts. (Update it after installing a new version.)" : "Install Umbra for all accounts (needs your Windows password)."),
+      el("li", null, "In Windows Settings, Accounts, Other users: add a local account for your child. Keep it a standard account."),
+      el("li", null, "Sign in to that account, open Umbra from the Start menu, set the family code, and choose Make this the kids' account here."));
+    nodes.push(ol);
+    if (!needCode) {
+      const b = el("div", "kidbtns");
+      b.append(button(s.acctShared ? "Update Umbra for all accounts" : "Install Umbra for all accounts", "accent", () => send({ type: "acctInstall" })),
+        button("Open account settings", "", () => send({ type: "acctOpenSettings" })));
+      nodes.push(b);
+    }
+  } else {
+    nodes.push(el("small", "muted", "Make this Windows account a kids' account: Umbra replaces the desktop, and Task Manager, the registry editor and the command prompt are turned off. A parent's Windows password is needed."));
+    if (!s.acctRunningShared) nodes.push(el("small", "muted", "Open Umbra from the Start menu first (the copy installed for all accounts)."));
+    else if (!needCode) { const b = el("div", "kidbtns"); b.append(button("Make this the kids' account", "accent", () => send({ type: "acctMake" }))); nodes.push(b); }
+  }
+  if (needCode && !isKid()) nodes.push(codeForm("Family code", "Unlock", v => send({ type: "kidUnlock", pass: v })));
+  return kidCard("Kids' Windows account", ...nodes);
+}
+function cancelAsk(b, input) {
+  const c = button("Cancel", "ghost", () => { b.asking = false; renderInfobar(); });
+  c.type = "button";
+  input.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); b.asking = false; renderInfobar(); } });
+  return c;
+}
+function kidBarContent(b) {
+  const ic = el("span", "key ic"); ic.innerHTML = "&#xE716;";
+  const msg = el("span", "msg");
+  const out = [ic, msg];
+  if (b.kind === "kidtime") {
+    ic.innerHTML = b.state === "bedtime" ? "&#xE708;" : b.state === "break" ? "&#xE706;" : "&#xE916;";
+    const label = { break: "Time for a break!", timesup: "All done for today!", bedtime: "Good night! Screens are off." }[b.state] || "";
+    if (b.asking) {
+      msg.append("Family code");
+      const f = el("form", "kidbarform");
+      const i = el("input", "text"); i.type = "password"; i.autocomplete = "off"; i.setAttribute("aria-label", "Family code");
+      const add = mins => { send({ type: "kidMoreTime", pass: i.value, minutes: mins }); i.value = ""; b.asking = false; };
+      if (b.state === "break") {
+        const a = button("End break", "accent", null); a.type = "submit";
+        f.onsubmit = e => { e.preventDefault(); add(0); };
+        f.append(i, a, cancelAsk(b, i));
+      } else {
+        const a = button("15 more minutes", "accent", null); a.type = "submit";
+        f.onsubmit = e => { e.preventDefault(); add(15); };
+        f.append(i, a, button("1 more hour", "ghost", () => add(60)), cancelAsk(b, i));
+      }
+      out.push(f);
+      setTimeout(() => i.focus(), 0);
+    } else {
+      msg.append(label);
+      out.push(button("Parent", "ghost", () => { b.asking = true; renderInfobar(); }));
+    }
+    return out;
+  }
+  if (b.kind === "kidblock") {
+    if (b.parent && b.adult && b.locked) {
+      msg.append("Blocked by safe browsing", b.site ? el("small", null, b.site) : "");
+      if (b.asking) {
+        const f = el("form", "kidbarform");
+        const i = el("input", "text"); i.type = "password"; i.autocomplete = "off"; i.setAttribute("aria-label", "Family code");
+        const go = button("Unlock", "accent", null); go.type = "submit";
+        f.onsubmit = e => { e.preventDefault(); send({ type: "kidUnlock", pass: i.value }); i.value = ""; };
+        f.append(i, go, cancelAsk(b, i)); out.push(f); setTimeout(() => i.focus(), 0);
+      } else if (!b.dns) out.push(button("Unlock to allow", "ghost", () => { b.asking = true; renderInfobar(); }));
+      return out;
+    }
+    if (b.parent) {
+      msg.append(b.adult ? "Blocked by safe browsing" : "Blocked in kid mode", b.site ? el("small", null, b.site) : "");
+      if (!b.dns) {
+        out.push(button(b.adult ? "Allow this site" : "Approve site", "accent", () => send({ type: "kidAllow", tab: b.tab, scope: "site" })));
+        if (!b.adult && b.canPage) out.push(button("Just this page", "ghost", () => send({ type: "kidAllow", tab: b.tab, scope: "page" })));
+        if (!b.adult && b.canChannel) out.push(button("This channel", "ghost", () => send({ type: "kidAllow", tab: b.tab, scope: "channel" })));
+      }
+      else msg.append(el("small", null, "The family DNS filter blocks it; it can't be allowed here."));
+      if (!b.adult) out.push(button("Lock", "ghost", () => send({ type: "kidLock" })));
+    } else if (b.asking) {
+      msg.append("Family code");
+      const f = el("form", "kidbarform");
+      const i = el("input", "text"); i.type = "password"; i.autocomplete = "off"; i.setAttribute("aria-label", "Family code");
+      const go = button("Show details", "accent", null); go.type = "submit";
+      f.onsubmit = e => { e.preventDefault(); send({ type: "kidUnlock", pass: i.value }); i.value = ""; };
+      f.append(i, go, cancelAsk(b, i)); out.push(f);
+      setTimeout(() => i.focus(), 0);
+    } else {
+      msg.append("This page is blocked in kid mode.", el("small", null, b.asked ? "You asked. A parent will see your request." : b.canAsk ? "You can ask a parent to approve it." : "This one stays blocked."));
+      if (b.canAsk && !b.asked) out.push(button("Ask a parent", "accent", () => send({ type: "kidAsk", tab: b.tab })));
+      out.push(button("Parent", "ghost", () => { b.asking = true; renderInfobar(); }));
+    }
+    return out;
+  }
+  const x = el("button", "x ic"); x.innerHTML = "&#xE8BB;"; x.title = "Close"; x.setAttribute("aria-label", "Close");
+  x.onclick = () => { if (b.kind === "dlask") send({ type: "downloadAnswer", id: b.id, keep: false }); bars.delete(b.tab); renderInfobar(); };
+  if (b.kind === "popup") {
+    ic.innerHTML = "&#xE8A7;";
+    msg.append("Blocked a popup", b.site ? " from " : "", b.site ? el("b", null, b.site) : "");
+    if (!b.kid && b.url) out.push(button("Open it", "accent", () => { send({ type: "popupAllow", url: b.url, site: b.site, tab: b.tab }); bars.delete(b.tab); renderInfobar(); }));
+    if (!b.kid && b.site) out.push(button("Always allow on " + b.site, "ghost", () => { send({ type: "popupAllow", url: b.url, site: b.site, always: true, tab: b.tab }); bars.delete(b.tab); renderInfobar(); }));
+  } else if (b.kind === "dlask") {
+    ic.innerHTML = "&#xE896;";
+    msg.append(b.site ? el("b", null, b.site) : "This site", " wants to download ", el("b", null, b.name), el("small", null, "Program and script files can run code on this PC."));
+    out.push(button("Keep", "ghost", () => { send({ type: "downloadAnswer", id: b.id, keep: true }); bars.delete(b.tab); renderInfobar(); }),
+             button("Discard", "accent", () => { send({ type: "downloadAnswer", id: b.id, keep: false }); bars.delete(b.tab); renderInfobar(); }));
+  } else if (b.kind === "dlblocked") {
+    ic.innerHTML = "&#xE896;";
+    msg.append("Blocked a program download in kid mode: ", el("b", null, b.name));
+  }
+  out.push(x);
+  return out;
+}
+host && host.addEventListener("message", e => {
+  const m = e.data;
+  switch (m.type) {
+    case "init":
+      state.settings = m.settings; state.version = m.version; state.args = m.args; state.appVersion = m.appVersion;
+      state.importSources = m.importSources || [];
+      setBookmarks(m.bookmarks || []);
+      applyLook();
+      renderKid();
+      $("#restartBar").classList.toggle("on", !!m.restartNeeded);
+      break;
+    case "settings":
+      state.settings = m.settings;
+      applyLook();
+      renderKid();
+      renderBookmarks();
+      $("#restartBar").classList.toggle("on", !!m.restartNeeded);
+      if (document.body.classList.contains("drawer") && !document.activeElement?.matches("input.text, input[type=range]")) buildSettings();
+      break;
+    case "tab": {
+      state.tabs.set(m.tab.id, m.tab);
+      const b = bars.get(m.tab.id);
+      if (b && b.site && ["keybar", "popup"].includes(b.kind) && m.tab.url && !m.tab.loading) {
+        let h = ""; try { h = new URL(m.tab.url).hostname.replace(/^www\./, ""); } catch {}
+        if (h && h !== b.site && !h.endsWith("." + b.site)) { bars.delete(m.tab.id); if (m.tab.id === state.active) renderInfobar(); }
+      }
+      renderTab(m.tab);
+      if (m.tab.id === state.active) renderToolbar();
+      break;
+    }
+    case "loginPrompt":
+      if (bars.get(m.id)?.kind !== "save") bars.set(m.id, { kind: "keep", tab: m.id, site: m.site });
+      renderInfobar();
+      break;
+    case "savePrompt":
+      bars.set(m.id, { kind: "save", tab: m.id, site: m.site, user: m.user, mode: m.kind, state: m.state, keep: m.keep, reused: m.reused, choices: m.choices || [] });
+      renderInfobar();
+      break;
+    case "clearPrompt":
+      if (bars.get(m.id)?.kind === "save") bars.delete(m.id);
+      renderInfobar();
+      break;
+    case "keybar":
+      if (m.auto) {
+        const cur = bars.get(m.id);
+        if (cur && !(cur.kind === "keybar" && cur.newpw !== m.newpw)) break;
+        if (keybarDismissed.has(keybarKey(m.id, m.site, m.newpw))) break;
+      }
+      bars.set(m.id, { kind: "keybar", tab: m.id, site: m.site, state: m.state, accounts: m.accounts, newpw: m.newpw, rotating: m.rotating });
+      renderInfobar();
+      break;
+    case "vaultPanel":
+      state.vaultOpen = m.open;
+      $("#vaultbtn").classList.toggle("on", m.open);
+      break;
+    case "vault":
+      state.vault = m;
+      for (const [id, b] of bars) if (b.kind === "keybar" && b.state !== m.state) bars.delete(id);
+      renderInfobar();
+      if (document.body.classList.contains("drawer") && !document.activeElement?.matches("input.text")) buildSettings();
+      break;
+    case "closed":
+      bars.delete(m.id);
+      renderInfobar();
+      state.tabs.delete(m.id); for (const k of [...keybarDismissed]) if (k.startsWith(m.id + "|")) keybarDismissed.delete(k);
+      state.order = state.order.filter(x => x !== m.id);
+      tabsEl.querySelector(`.tab[data-id="${m.id}"]`)?.remove();
+      break;
+    case "order":
+      state.order = m.ids; state.active = m.active;
+      renderOrder();
+      state.tabs.forEach(renderTab);
+      renderToolbar();
+      break;
+    case "active": {
+      const prev = state.active; state.active = m.id;
+      if (state.tabs.has(prev)) renderTab(state.tabs.get(prev));
+      if (state.tabs.has(m.id)) renderTab(state.tabs.get(m.id));
+      tabsEl.querySelector(`.tab[data-id="${m.id}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      renderToolbar();
+      renderInfobar();
+      break;
+    }
+    case "window":
+      document.body.classList.toggle("max", m.maximized);
+      document.body.classList.toggle("fullscreen", m.fullscreen);
+      document.body.classList.toggle("locked", !!m.locked);
+      $("#wmax").innerHTML = m.maximized ? `<span class="ic">&#xE923;</span>` : `<span class="ic">&#xE922;</span>`;
+      $("#wmax").title = m.maximized ? "Restore" : "Maximize";
+      break;
+    case "focusAddress":
+      addr.focus(); addr.select();
+      break;
+    case "toggleSettings":
+      toggleDrawer();
+      break;
+    case "closeDrawer": toggleDrawer(false); break;
+    case "downloadSeen": $("#dlbtn").hidden = false; break;
+    case "bookmarks": setBookmarks(m.items || []); break;
+    case "preconnect": preconnect(m.origin); break;
+    case "popupBlocked": bars.set(m.tab, { kind: "popup", tab: m.tab, site: m.site, url: m.url, kid: m.kid }); renderInfobar(); break;
+    case "downloadAsk": bars.set(m.tab, { kind: "dlask", tab: m.tab, id: m.id, site: m.site, name: m.name }); renderInfobar(); break;
+    case "downloadBlocked": bars.set(m.tab, { kind: "dlblocked", tab: m.tab, name: m.name }); renderInfobar(); break;
+    case "kidBlocked": bars.set(m.tab, { kind: "kidblock", tab: m.tab, parent: m.parent, adult: m.adult, locked: m.locked, site: m.site, dns: m.dns,
+      canPage: m.canPage, canChannel: m.canChannel, canAsk: m.canAsk, asked: m.asked }); renderInfobar(); break;
+    case "kidClear": if (bars.get(m.tab)?.kind === "kidblock") { bars.delete(m.tab); renderInfobar(); } break;
+    case "kidResult":
+      kid.msg = m.text; kid.msgOk = m.ok;
+      if (!m.ok) { for (const b of bars.values()) if (b.kind === "kidblock" && b.asking) b.asking = false; renderInfobar(); toast(m.text); }
+      else if (m.text && !document.body.classList.contains("drawer")) toast(m.text);
+      if (document.body.classList.contains("drawer")) buildSettings();
+      break;
+    case "kidWell": {
+      state.kidWell = m; renderKid();
+      for (const [id, b] of [...bars]) if (b.kind === "kidtime" && (m.state === "ok" || id !== m.tab)) bars.delete(id);
+      if (m.state !== "ok") { const cur = bars.get(m.tab); if (!cur || cur.kind !== "kidtime" || cur.state !== m.state) bars.set(m.tab, { kind: "kidtime", tab: m.tab, state: m.state }); }
+      renderInfobar();
+      break;
+    }
+    case "famFeed":
+      fam.feed = m.feed || []; fam.seen = m.seen || 0;
+      if (document.body.classList.contains("drawer")) {
+        if (state.settings.famUnseen) send({ type: "famSeen" });
+        if (!document.activeElement?.matches("input.text")) buildSettings();
+      }
+      break;
+    case "ghostNeedsTor":
+      state.tor = { ...(state.tor || {}), install: m.install || "" };
+      bars.set(state.active, { kind: "ghosttor", tab: state.active, n: Date.now() });
+      renderInfobar();
+      break;
+    case "wdsiHelp":
+      bars.set(m.tab, { kind: "wdsi", tab: m.tab, info: m.info });
+      renderInfobar();
+      break;
+    case "updState":
+      state.upd = { state: m.state, current: m.current, next: m.next, error: m.error };
+      if (document.body.classList.contains("drawer") && !document.activeElement?.matches("input.text, input[type=range]")) buildSettings();
+      break;
+    case "defBrowserState":
+      state.defBrowser = { registered: !!m.registered, isDefault: !!m.isDefault };
+      if (document.body.classList.contains("drawer") && !document.activeElement?.matches("input.text, input[type=range]")) buildSettings();
+      break;
+    case "torState": {
+      state.tor = { installed: !!m.installed, install: m.install || "" };
+      for (const [k, b] of [...bars]) if (b.kind === "ghosttor") { if (m.installed) bars.delete(k); else b.n = Date.now(); }
+      renderInfobar();
+      if (document.body.classList.contains("drawer") && !document.activeElement?.matches("input.text, input[type=range]")) buildSettings();
+      break;
+    }
+    case "ghostStatus":
+      state.ghost = { tor: !!m.tor, state: m.state || "off", progress: m.progress || 0 };
+      for (const t of state.tabs.values()) if (t.tor) renderTab(t);
+      renderToolbar();
+      break;
+    case "history":
+      hist.entries = m.entries || [];
+      if (document.body.classList.contains("drawer")) { const l = $("#histlist"); if (l) fillHistList(l); }
+      break;
+    case "histResult":
+      hist.msg = m.text; hist.ok = m.ok;
+      if (m.ok) hist.form = "";
+      if (m.text && !document.body.classList.contains("drawer")) toast(m.text);
+      if (document.body.classList.contains("drawer")) buildSettings();
+      break;
+    case "openHistory":
+      if (isKid()) break;
+      if (!document.body.classList.contains("drawer")) toggleDrawer(true);
+      hist.loaded = false; buildSettings();
+      setTimeout(() => $("#historybox")?.closest(".section")?.scrollIntoView({ block: "start" }), 50);
+      break;
+    case "famResult":
+      fam.msg = m.text; fam.ok = m.ok;
+      if (m.text && !document.body.classList.contains("drawer")) toast(m.text);
+      if (document.body.classList.contains("drawer")) buildSettings();
+      break;
+    case "famInvite":
+      if (m.error) { fam.msg = m.error; fam.ok = false; fam.invite = null; } else { fam.invite = { ...m, devs: (state.settings.famDevices || []).length }; fam.msg = ""; }
+      if (document.body.classList.contains("drawer")) buildSettings();
+      break;
+    case "openFamily":
+      if (isKid()) break;
+      if (!document.body.classList.contains("drawer")) toggleDrawer(true);
+      fam.loaded = false; buildSettings();
+      setTimeout(() => $("#familybox")?.closest(".section")?.scrollIntoView({ block: "start" }), 50);
+      break;
+    case "kidUsage": kid.usage = m.days || {}; if (document.body.classList.contains("drawer")) buildSettings(); break;
+    case "kidHistory": kid.history = m.entries || []; if (document.body.classList.contains("drawer")) buildSettings(); break;
+    case "kidLog": kid.log = m.entries || []; if (m.seen !== undefined) kid.logSeen = m.seen; if (document.body.classList.contains("drawer")) buildSettings(); break;
+    case "permPrompt":
+      bars.set(m.tab, { kind: "perm", tab: m.tab, origin: m.origin, host: m.host, kinds: m.kinds });
+      renderInfobar();
+      break;
+    case "permClear":
+      if (bars.get(m.tab)?.kind === "perm") { bars.delete(m.tab); renderInfobar(); }
+      break;
+    case "permSettings":
+      state.perms = m.sites || {};
+      if (document.body.classList.contains("drawer") && !document.activeElement?.matches("input.text")) buildSettings();
+      break;
+    case "bookmarkToggle": starClicked(); break;
+    case "bookmarkImport": mergeImport(m.source, m.items || []); break;
+    case "toast":
+      toast(m.text);
+      break;
+  }
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && document.body.classList.contains("drawer") && document.activeElement !== addr) toggleDrawer(false);
+});
+document.addEventListener("contextmenu", e => { if (!e.target.closest("input")) e.preventDefault(); });
+
+reportLayout();
+send({ type: "ready" });
+</script>
+</body>
+</html>

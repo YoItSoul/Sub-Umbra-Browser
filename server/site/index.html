@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Umbra | Sub Umbra Browser</title>
+<meta name="description" content="Umbra (Sub Umbra Browser): a calm, private browser for Windows, with a password vault and a kid mode built for families.">
+<meta name="color-scheme" content="dark">
+<style>
+  :root { --bg: #0b0b0d; --fg: #e9e9ec; --dim: #8b8b93; --line: #1d1d22; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); }
+  body { font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; min-height: 100vh;
+         display: flex; flex-direction: column; align-items: center; }
+  main { width: min(720px, 100% - 48px); padding: 14vh 0 64px; }
+  .mark { display: flex; align-items: center; gap: 18px; }
+  .mark svg { width: 64px; height: 64px; flex: none; }
+  .mark div { display: flex; flex-direction: column; gap: 8px; }
+  .full { color: var(--dim); font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; }
+  h1 { font: 600 44px/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.02em; margin: 0; }
+  .lede { font-size: 20px; color: var(--fg); margin: 36px 0 8px; max-width: 34em; }
+  .sub { color: var(--dim); margin: 0 0 48px; max-width: 38em; }
+  ul { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  li { padding: 18px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 180px 1fr; gap: 16px; }
+  li b { font-weight: 600; }
+  li span { color: var(--dim); }
+  footer { color: #55555c; font-size: 13px; padding: 32px 0 40px; }
+  @media (max-width: 560px) { li { grid-template-columns: 1fr; gap: 4px; } h1 { font-size: 36px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="mark">
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b6b72"/><stop offset="1" stop-color="#050506"/></linearGradient></defs>
+      <circle cx="32" cy="32" r="31" fill="url(#g)"/>
+      <path d="M22 22v12a10 10 0 0 0 20 0V22M42 34v10" fill="none" stroke="#fff" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div><h1>Umbra</h1><span class="full">Sub Umbra Browser</span></div>
+  </div>
+  <p class="lede">A calm, private browser for Windows.</p>
+  <p class="sub">Built for people who want the web without the noise, and for families who want their kids to see only what a parent has approved.</p>
+  <ul>
+    <li><b>Private by default</b><span>Trackers and ads blocked, tracking parameters stripped, encrypted DNS.</span></li>
+    <li><b>Umbra Vault</b><span>A password manager built on open-source cryptography, unlocked by a master password and a key file.</span></li>
+    <li><b>Kid mode</b><span>Approved sites only, an "Ask a parent" button, a locked screen and healthy screen-time limits.</span></li>
+    <li><b>Family sync</b><span>Parents see blocks and requests from every family device as they happen. Messages are encrypted on the device; this server can't read them.</span></li>
+    <li><b>Calm by design</b><span>No autoplay, no recommendation feeds, an optional pause before habit-forming sites.</span></li>
+  </ul>
+  <footer>"Sub umbra alarum tuarum protege me." Hide me under the shadow of thy wings. Psalm 17:8<br>Sub Umbra Browser by Studio Black</footer>
+</main>
+</body>
+</html>
