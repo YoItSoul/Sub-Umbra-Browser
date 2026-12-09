@@ -205,7 +205,8 @@ body.kid #home { color: #7ee2a8; }
 .kidalert.ask { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .kidalert.done { opacity: .6; }
 .kidalert .kidbtns .btn { align-self: auto; }
-.starter { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.starter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.starter button > * { min-width: 0; } .starter b, .starter small { overflow-wrap: anywhere; }
 .starter button { text-align: left; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line, #2a2a33); display: flex; gap: 9px; align-items: flex-start; }
 .starter button:hover { background: var(--hover); }
 .starter button.on { border-color: color-mix(in srgb, var(--accent) 65%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -396,6 +397,7 @@ body.drawer #drawer { opacity: 1; transform: none; pointer-events: auto; visibil
 .row + .row { border-top: 1px solid var(--line); }
 .row.col { flex-direction: column; align-items: stretch; gap: 8px; }
 .row .lbl { flex: 1; min-width: 0; }
+.row > div { min-width: 0; }
 .row .lbl b { font-weight: 500; display: block; }
 .row .lbl small { color: var(--fg3); font-size: 11.5px; display: block; margin-top: 2px; }
 .badge { font-size: 10px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
