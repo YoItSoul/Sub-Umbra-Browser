@@ -133,6 +133,7 @@ static std::vector<std::unique_ptr<Tab>> g_tabs;
 static int g_activeId = 0, g_nextId = 1, g_envAttempt = 0;
 static bool g_uiReady = false, g_shown = false, g_fullscreen = false, g_f11 = false;
 static bool g_drawerOpen = false;
+static bool g_settingsPage = false;
 static bool g_htmlFullscreen = false, g_focusChrome = false, g_restarting = false, g_closing = false;
 static double g_view[4] = {0, 0, 0, 0};
 static WINDOWPLACEMENT g_prevPlacement{sizeof(WINDOWPLACEMENT)};
@@ -775,6 +776,7 @@ static void FocusAddressBar() {
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"focusAddress")); Send(m);
 }
 static void FocusContent() {
+    if (g_settingsPage && g_chromeCtrl) { g_chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return; }
     if (g_vaultShown && g_vaultCtrl) { g_vaultCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return; }
     Tab* t = Active();
     if (t && t->ctrl) t->ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
@@ -1665,7 +1667,7 @@ static HRESULT ServeUi(ICoreWebView2WebResourceRequestedEventArgs* args, int vie
 static bool KidUiAllowed(const std::wstring& type) {
     static const wchar_t* const kid[] = {L"activate", L"back", L"forward", L"bookmarksSave", L"close", L"closeTab", L"focusContent",
         L"getPerms", L"layout", L"max", L"min", L"move", L"mute", L"navigate", L"newTab", L"permAnswer", L"preconnect", L"ready",
-        L"reload", L"reopen", L"settings", L"stop", L"home", L"tabMenu", L"zoomReset", L"drawer"};
+        L"reload", L"reopen", L"settings", L"stop", L"home", L"tabMenu", L"zoomReset", L"drawer", L"settingsPage"};
     for (auto k : kid) if (type == k) return true;
     if (!ParentActive()) return false;
     static const wchar_t* const parent[] = {L"setPerm", L"resetPerms", L"restart", L"pickDownloadFolder", L"popupAllow", L"downloadAnswer", L"bookmarkImport"};
@@ -1765,6 +1767,7 @@ static Action Shortcut(UINT key, bool ctrl, bool shift, bool alt, bool repeat, b
             return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"openHistory")); Send(m); };
         case 'W': case VK_F4:
             if (repeat) return noop;
+            if (g_settingsPage) return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"closeSettingsTab")); Send(m); };
             return [] { if (Tab* t = Active()) CloseTab(t->id); };
         case VK_TAB: return [shift] { CycleTab(shift ? -1 : 1); };
         case VK_NEXT: return [] { CycleTab(1); };
@@ -1772,7 +1775,9 @@ static Action Shortcut(UINT key, bool ctrl, bool shift, bool alt, bool repeat, b
         case 'L': return [] { FocusAddressBar(); };
         case 'D': if (repeat || shift) return noop; return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"bookmarkToggle")); Send(m); };
         case VK_OEM_COMMA: return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"toggleSettings")); Send(m); };
-        case 'F': if (StartFind(true)) return [] { StartFind(false); }; return nullptr;
+        case 'F':
+            if (g_settingsPage) return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"findSetting")); Send(m); };
+            if (StartFind(true)) return [] { StartFind(false); }; return nullptr;
         case 'J': if (repeat || shift || KidMode()) return noop; return [] { OpenDownloads(); };
         case 'R': if (fromChrome) return [activeWv] { if (auto w = activeWv()) w->Reload(); }; return nullptr;
         }
@@ -1905,6 +1910,11 @@ static void OnUiMessage(const JVal& m) {
     }
     else if (type == L"downloads") OpenDownloads();
     else if (type == L"drawer") g_drawerOpen = m.boolean(L"open");
+    else if (type == L"settingsPage") {
+        g_settingsPage = m.boolean(L"on");
+        if (g_settingsPage && g_chromeCtrl) g_chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        else if (!g_settingsPage) FocusContent();
+    }
     else if (type == L"openVault") {
         if (m.boolean(L"returnAfter") && g_vaultExists && !g_vault.Unlocked()) g_vaultReturnAfterUnlock = true;
         OpenVaultWindow();

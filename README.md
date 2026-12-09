@@ -532,8 +532,10 @@ code compiled into the exe, with no Windows security components (no DPAPI, CNG, 
 - `tools/umbra-sign.cpp` - makes the release key and signs updates
 - `src/report.inc` - "Antivirus flagged Umbra?": Microsoft's report form, filled where it can be
 - `src/defaultbrowser.inc` - registering as a browser and opening Windows' Default apps page
-- `ui/shell.html` - tab strip, toolbar, window controls, settings drawer (with "Find a setting":
-  focused when the drawer opens, so typing a word narrows the list)
+- `ui/shell.html` - tab strip, toolbar, window controls, and Settings: a tab of its own with one
+  category at a time and "Find a setting" across all of them (Ctrl+F there). The lock icon in the
+  address bar opens the same settings as a side panel, starting with the current site's permissions.
+  In kid mode Settings stays a side panel.
 - `ui/vault.html` - vault panel
 - `ui/newtab.html` - start page
 - `data/wordlist.txt`, `data/adhosts.txt` - passphrase words and the built-in ad list

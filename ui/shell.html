@@ -435,6 +435,29 @@ select { padding-right: 6px; }
 .keepadd input { flex: 1; }
 .keepadd .btn { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
 .btn.danger:hover { background: rgba(196,43,28,.35); border-color: rgba(196,43,28,.6); }
+#setnav { display: none; }
+body.setpage #drawer { left: 0; width: auto; top: calc(var(--strip) + var(--toolbar) + var(--bm)); border-left: 0; transform: none; display: grid;
+  grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); }
+body.setpage #setnav { display: flex; flex-direction: column; gap: 2px; grid-column: 1; grid-row: 1 / -1; padding: 20px 12px; border-right: 1px solid var(--line); overflow-y: auto; }
+body.setpage #drawer > header, body.setpage #setfind, body.setpage #restartBar, body.setpage #scroll { grid-column: 2; }
+body.setpage #drawer > header { padding: 22px 40px 10px; max-width: 760px; }
+body.setpage #drawer > header h1 { font-size: 24px; }
+body.setpage #closeDrawer { display: none; }
+body.setpage #setfind { margin: 2px 40px 6px; max-width: 760px; }
+body.setpage #restartBar { margin: 4px 40px 0; max-width: 736px; }
+body.setpage #scroll { padding: 4px 32px 48px 40px; }
+body.setpage #scroll > * { max-width: 760px; }
+#scroll.onecat > .section > h2 { display: none; }
+body.setpage #infobar { display: none; }
+#setnav .navt { font: 600 11.5px "Segoe UI", sans-serif; color: var(--fg3); text-transform: uppercase; letter-spacing: .8px; padding: 6px 12px 10px; }
+#setnav button { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 0; border-radius: 8px; background: none;
+  color: var(--fg2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+#setnav button:hover { background: var(--hover); color: var(--fg); }
+#setnav button.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--fg); }
+#setnav button.dim { opacity: .4; }
+#setnav button .ic { font-size: 15px; width: 18px; text-align: center; color: var(--fg3); }
+#setnav button.on .ic { color: var(--accent); }
+.tab.settab .fav .ic { color: var(--accent); }
 #restartBar { display: none; margin: 4px 4px 0; padding: 10px 12px; border-radius: 10px; align-items: center; gap: 10px;
   background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 #restartBar.on { display: flex; }
@@ -507,6 +530,7 @@ a { color: var(--accent); text-decoration: none; }
 <div id="viewport"></div>
 
 <aside id="drawer">
+  <nav id="setnav"></nav>
   <header>
     <h1>Settings</h1>
     <button class="tb" id="closeDrawer" title="Close"><span class="ic">&#xE8BB;</span></button>
@@ -521,7 +545,12 @@ a { color: var(--accent); text-decoration: none; }
 "use strict";
 const $ = s => document.querySelector(s);
 const host = window.chrome && window.chrome.webview;
-const send = m => host && host.postMessage(m);
+const setPage = { open: false, active: false, cat: "Appearance" };
+const LEAVE_SETTINGS = new Set(["navigate", "newTab", "activate", "home", "back", "forward", "ghostNew", "openVault", "reopen"]);
+const send = m => {
+  if (setPage.active && m && LEAVE_SETTINGS.has(m.type)) showSettingsPage(false);
+  if (host) host.postMessage(m);
+};
 
 const state = { tabs: new Map(), order: [], active: 0, settings: {}, version: "", args: "", bm: [], importSources: [], perms: {}, ghost: { tor: false, state: "off", progress: 0 } };
 
@@ -549,7 +578,7 @@ function tabEl(id) {
 
 function renderTab(t) {
   const el = tabEl(t.id);
-  el.classList.toggle("active", t.id === state.active);
+  el.classList.toggle("active", t.id === state.active && !setPage.active);
   el.classList.toggle("sleeping", !!t.sleeping && t.id !== state.active);
   el.classList.toggle("audio", !!t.audio);
   el.classList.toggle("muted", !!t.muted);
@@ -573,13 +602,72 @@ function renderTab(t) {
 
 function renderOrder() {
   state.order.forEach(id => tabsEl.appendChild(tabEl(id)));
-  [...tabsEl.children].forEach(el => { if (!state.tabs.has(+el.dataset.id)) el.remove(); });
+  [...tabsEl.children].forEach(el => { if (!el.classList.contains("settab") && !state.tabs.has(+el.dataset.id)) el.remove(); });
+  renderSetTab();
+}
+
+function renderSetTab() {
+  let el = tabsEl.querySelector(".settab");
+  if (!setPage.open) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "tab settab";
+    el.title = "Settings";
+    el.innerHTML = `<span class="corner l"></span><span class="fav"><span class="ic">&#xE713;</span></span><span class="title">Settings</span>
+      <button class="x ic" title="Close Settings (Ctrl+W)">&#xE8BB;</button><span class="corner r"></span>`;
+    el.querySelector(".x").addEventListener("click", e => { e.stopPropagation(); closeSettingsPage(); });
+    el.addEventListener("pointerdown", e => { if (e.button === 0 && !e.target.closest("button")) showSettingsPage(true); });
+    el.addEventListener("auxclick", e => { if (e.button === 1) closeSettingsPage(); });
+  }
+  if (tabsEl.lastElementChild !== el) tabsEl.appendChild(el);
+  el.classList.toggle("active", setPage.active);
+}
+
+function openSettings(cat) {
+  if (isKid()) { toggleDrawer(true); return; }
+  if (cat) setPage.cat = cat;
+  setPage.open = true;
+  if (setPage.active) { $("#setq").value = ""; buildSettings(); $("#scroll").scrollTop = 0; renderSetNav(); return; }
+  showSettingsPage(true);
+}
+function showSettingsPage(on) {
+  if (on === setPage.active) return;
+  setPage.active = on;
+  if (on) document.body.classList.remove("drawer");
+  document.body.classList.toggle("setpage", on);
+  toggleDrawer(on);
+  if (!on) filterSettings();
+  for (const t of state.tabs.values()) renderTab(t);
+  renderSetTab(); renderToolbar(); renderInfobar();
+  if (on) tabsEl.querySelector(".settab")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (host) host.postMessage({ type: "settingsPage", on });
+}
+function closeSettingsPage() {
+  setPage.open = false;
+  if (setPage.active) showSettingsPage(false); else renderSetTab();
+}
+const SET_ICONS = { "Appearance": "&#xE790;", "Browsing": "&#xE774;", "Connection": "&#xE701;", "Passwords": "&#xE8D7;", "Bookmarks": "&#xE728;",
+  "Safety & focus": "&#xEA18;", "Security": "&#xE72E;", "History": "&#xE81C;", "Privacy": "&#xE890;", "Performance": "&#xEC4A;",
+  "Media": "&#xE8D6;", "Kid mode": "&#xE716;", "Family": "&#xE80F;", "About": "&#xE946;" };
+function renderSetNav() {
+  const nav = $("#setnav"); nav.textContent = "";
+  if (!setPage.active) return;
+  const q = $("#setq").value.trim();
+  nav.append(el("div", "navt", "Settings"));
+  for (const sec of $("#scroll").querySelectorAll(":scope > .section[data-cat]")) {
+    const cat = sec.dataset.cat;
+    const b = el("button", (!q && cat === setPage.cat ? "on" : "") + (q && sec.hidden ? " dim" : ""));
+    const ic = el("span", "ic"); ic.innerHTML = SET_ICONS[cat] || "&#xE713;";
+    b.append(ic, el("span", null, cat));
+    b.onclick = () => { setPage.cat = cat; $("#setq").value = ""; filterSettings(); $("#scroll").scrollTop = 0; };
+    nav.append(b);
+  }
 }
 
 let drag = null;
 function onTabDown(e, el, id) {
   if (e.button !== 0 || e.target.closest("button")) return;
-  if (id !== state.active) send({ type: "activate", id });
+  if (id !== state.active || setPage.active) send({ type: "activate", id });
   drag = { id, el, startX: e.clientX, moved: false, pid: e.pointerId };
   el.setPointerCapture(e.pointerId);
 }
@@ -617,7 +705,7 @@ const addr = $("#addr"), omni = $("#omni");
 function activeTab() { return state.tabs.get(state.active); }
 
 function renderToolbar() {
-  const t = activeTab() || { url: "", loading: false, canBack: false, canFwd: false };
+  const t = (!setPage.active && activeTab()) || { url: "", loading: false, canBack: false, canFwd: false };
   $("#back").disabled = !t.canBack;
   $("#fwd").disabled = !t.canFwd;
   $("#reload").innerHTML = t.loading ? `<span class="ic">&#xE711;</span>` : `<span class="ic">&#xE72C;</span>`;
@@ -649,7 +737,8 @@ function renderToolbar() {
   const sec = $("#sec");
   let u = null; try { u = t.url ? new URL(t.url) : null; } catch {}
   sec.classList.remove("warn");
-  if (!u) { sec.innerHTML = "&#xE721;"; sec.title = ""; }
+  if (setPage.active) { sec.innerHTML = "&#xE713;"; sec.title = "Umbra settings"; }
+  else if (!u) { sec.innerHTML = "&#xE721;"; sec.title = ""; }
   else if (u.protocol === "https:") { sec.innerHTML = "&#xE72E;"; sec.title = "Connection is secure. Click for this site's settings: permissions, sound, stay signed in"; }
   else if (u.protocol === "http:") { sec.innerHTML = "&#xE7BA;"; sec.title = "Not secure. Click for this site's settings"; sec.classList.add("warn"); }
   else { sec.innerHTML = "&#xE946;"; sec.title = u.protocol; }
@@ -704,7 +793,7 @@ $("#ghosttab").onclick = () => send({ type: "ghostNew" });
 $("#wmin").onclick = () => send({ type: "min" });
 $("#wmax").onclick = () => send({ type: "max" });
 $("#wclose").onclick = () => send({ type: "close" });
-$("#gear").onclick = () => toggleDrawer();
+$("#gear").onclick = () => isKid() ? toggleDrawer() : openSettings();
 $("#vaultbtn").onclick = () => send({ type: state.vaultOpen ? "closeVault" : "openVault" });
 $("#closeDrawer").onclick = () => toggleDrawer(false);
 $("#restartBtn").onclick = () => send({ type: "restart" });
@@ -714,6 +803,7 @@ let lastRect = "";
 function reportLayout() {
   const r = viewport.getBoundingClientRect();
   const m = { type: "layout", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  if (setPage.active) { m.w = 0; m.h = 0; }
   const key = `${m.x},${m.y},${m.w},${m.h}`;
   if (key !== lastRect) { lastRect = key; send(m); }
 }
@@ -724,7 +814,7 @@ function toggleDrawer(force) {
   const on = force === undefined ? !document.body.classList.contains("drawer") : force;
   document.body.classList.toggle("drawer", on);
   $("#gear").classList.toggle("on", on);
-  send({ type: "drawer", open: on });
+  send({ type: "drawer", open: on && !setPage.active });
   if (on && !isKid()) send({ type: "getPerms" });
   if (on) {
     hist.loaded = false; hist.msg = ""; hist.form = ""; $("#setq").value = ""; buildSettings();
@@ -780,7 +870,7 @@ const SCHEMA = [
     { type: "focuslock", showIf: s => !s.kidMode && s.safeLock && !s.codeActive },
     { key: "safeMode", label: "Safe browsing", hint: "Blocks adult sites and explicit searches, forces SafeSearch and YouTube Restricted Mode, and uses CleanBrowsing's adult-content DNS filter", type: "toggle", restart: true, showIf: focusOpen },
     { key: "safeLock", label: "Lock with the family code", hint: "Changing anything here, including DNS and proxy, needs the code. A commitment for your future self.", type: "toggle", showIf: focusOpen,
-      off: s => !s.kidReady, offHint: "Needs a family code: set one in Settings, Kid mode (further down) first." },
+      off: s => !s.kidReady, offHint: "Needs a family code: set one under Kid mode first." },
     { key: "safeAllowSites", label: "Allowed sites", hint: "Exceptions to safe browsing", type: "keep", col: true, empty: "None.", addTitle: "Allow the current site", showIf: s => focusOpen(s) && s.safeMode },
     { key: "focusCalm", label: "Calm YouTube", hint: "No autoplay, Shorts open as normal videos, no recommendation feeds or end screens. Applies to tabs you open next.", type: "toggle", showIf: focusOpen },
     { key: "focusPause", label: "Pause before distracting sites", hint: "A 10-second pause with a \"Never mind\" button. In a study it cut app opens by more than half.", type: "toggle", showIf: focusOpen },
@@ -860,9 +950,9 @@ function buildSettings() {
   $("#setfind").hidden = isKid() && !isParent();
   if (isKid() && !isParent()) { kidDrawer(root); root.scrollTop = scroll; return; }
   if (isKid()) for (const n of kidParentSection()) root.appendChild(n);
-  const site = siteSection(); if (site) root.appendChild(site);
+  const site = !setPage.active && siteSection(); if (site) root.appendChild(site);
   for (const sec of SCHEMA) {
-    const wrap = document.createElement("div"); wrap.className = "section";
+    const wrap = document.createElement("div"); wrap.className = "section"; wrap.dataset.cat = sec.title;
     wrap.innerHTML = `<h2>${sec.title}</h2>`;
     const card = document.createElement("div"); card.className = "card";
     for (const it of sec.items) {
@@ -902,6 +992,14 @@ function filterSettings() {
     if (!rows.length) shown = whole || sec.textContent.toLowerCase().includes(q) ? 1 : 0;
     sec.hidden = !shown; if (shown) any = true;
   }
+  if (setPage.active && !q) {
+    const secs = [...root.querySelectorAll(":scope > .section[data-cat]")];
+    if (secs.length && !secs.some(x => x.dataset.cat === setPage.cat)) setPage.cat = secs[0].dataset.cat;
+    for (const x of root.querySelectorAll(":scope > .section")) x.hidden = x.dataset.cat !== setPage.cat;
+  }
+  root.classList.toggle("onecat", setPage.active && !q);
+  $("#drawer > header h1").textContent = !setPage.active ? "Settings" : q ? "Search results" : setPage.cat;
+  renderSetNav();
   if (q && !any) root.append(Object.assign(document.createElement("div"), { className: "nomatch", textContent: "No settings match “" + $("#setq").value.trim() + "”" }));
 }
 $("#setq").addEventListener("input", () => { filterSettings(); $("#scroll").scrollTop = 0; });
@@ -1688,6 +1786,7 @@ function permSitesPanel() {
   return box;
 }
 $("#sec").onclick = () => {
+  if (setPage.active) return;
   if (!originOf((activeTab() || {}).url)) return;
   send({ type: "getPerms" });
   toggleDrawer(true);
@@ -1769,6 +1868,7 @@ const isParent = () => !isKid() || !!state.settings.kidParent;
 function renderKid() {
   const s = state.settings, b = $("#kidbtn");
   document.body.classList.toggle("kid", isKid());
+  if (isKid() && setPage.open) closeSettingsPage();
   b.style.display = isKid() || s.kidReady ? "" : "none";
   b.classList.toggle("on", isKid());
   const n = (s.kidAlerts || 0) + (isKid() ? 0 : s.famUnseen || 0);
@@ -1784,8 +1884,8 @@ $("#kidbtn").onclick = () => {
   if (!isKid()) {
     const st = state.settings;
     if (st.kidOnlyAllowed && !(st.kidAllowSites || "").trim() && !(st.kidAllowPages || "").trim()) {
-      toggleDrawer(true);
-      setTimeout(() => $("#scroll .starter")?.closest(".section")?.scrollIntoView({ block: "start" }), 50);
+      openSettings("Kid mode");
+      setTimeout(() => $("#scroll .starter")?.scrollIntoView({ block: "start" }), 50);
       toast("Pick at least one site for your child first");
       return;
     }
@@ -2414,6 +2514,7 @@ host && host.addEventListener("message", e => {
       renderToolbar();
       break;
     case "active": {
+      if (setPage.active) showSettingsPage(false);
       const prev = state.active; state.active = m.id;
       if (state.tabs.has(prev)) renderTab(state.tabs.get(prev));
       if (state.tabs.has(m.id)) renderTab(state.tabs.get(m.id));
@@ -2433,9 +2534,11 @@ host && host.addEventListener("message", e => {
       addr.focus(); addr.select();
       break;
     case "toggleSettings":
-      toggleDrawer();
+      if (isKid()) toggleDrawer(); else openSettings();
       break;
-    case "closeDrawer": toggleDrawer(false); break;
+    case "closeDrawer": if (!setPage.active) toggleDrawer(false); break;
+    case "closeSettingsTab": closeSettingsPage(); break;
+    case "findSetting": if (setPage.active) { $("#setq").focus(); $("#setq").select(); } break;
     case "downloadSeen": $("#dlbtn").hidden = false; break;
     case "bookmarks": setBookmarks(m.items || []); break;
     case "preconnect": preconnect(m.origin); break;
@@ -2506,9 +2609,7 @@ host && host.addEventListener("message", e => {
       break;
     case "openHistory":
       if (isKid()) break;
-      if (!document.body.classList.contains("drawer")) toggleDrawer(true);
-      hist.loaded = false; buildSettings();
-      setTimeout(() => $("#historybox")?.closest(".section")?.scrollIntoView({ block: "start" }), 50);
+      hist.loaded = false; openSettings("History");
       break;
     case "famResult":
       fam.msg = m.text; fam.ok = m.ok;
@@ -2521,9 +2622,7 @@ host && host.addEventListener("message", e => {
       break;
     case "openFamily":
       if (isKid()) break;
-      if (!document.body.classList.contains("drawer")) toggleDrawer(true);
-      fam.loaded = false; buildSettings();
-      setTimeout(() => $("#familybox")?.closest(".section")?.scrollIntoView({ block: "start" }), 50);
+      fam.loaded = false; openSettings("Family");
       break;
     case "kidUsage": kid.usage = m.days || {}; if (document.body.classList.contains("drawer")) buildSettings(); break;
     case "kidHistory": kid.history = m.entries || []; if (document.body.classList.contains("drawer")) buildSettings(); break;
@@ -2548,7 +2647,7 @@ host && host.addEventListener("message", e => {
 });
 
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && document.body.classList.contains("drawer") && document.activeElement !== addr) toggleDrawer(false);
+  if (e.key === "Escape" && document.body.classList.contains("drawer") && !setPage.active && document.activeElement !== addr) toggleDrawer(false);
 });
 document.addEventListener("contextmenu", e => { if (!e.target.closest("input")) e.preventDefault(); });
 
