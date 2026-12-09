@@ -91,7 +91,7 @@ static void IdentityProbe() {
 
 static void ApplyIdentity(Tab* t, std::function<void()> cont) {
     if (!g_idReady) { g_idWaiting.emplace_back(t->id, std::move(cont)); IdentityProbe(); return; }
-    if (g_idUa.empty() || !t->wv) { cont(); return; }
+    if (g_idUa.empty() || !t->wv || (g_dev && _wgetenv(L"UMBRA_TEST_NO_IDENTITY")) || (TestBare() & 8)) { cont(); return; }
     std::wstring ua = g_idUa;
     JVal meta = g_idMeta;
     if (!t->ghost) {
