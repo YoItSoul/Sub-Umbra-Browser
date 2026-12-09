@@ -1,5 +1,5 @@
 
-static const char kUpdateKey[] = "";
+static const char kUpdateKey[] = "69f45ccc00940e82dd99e1e156c824b802dd6c9dc6794b7a370b94fa6d53d2ec";
 static const wchar_t kUpdateRepo[] = L"/YoItSoul/Sub-Umbra-Browser";
 
 static std::wstring g_updState, g_updNext, g_updError;
