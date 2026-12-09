@@ -38,7 +38,22 @@ static bool BuildIdentity(const JVal& v) {
 
 static void ApplyIdentity(Tab* t, std::function<void()> cont);
 
+static std::wstring IdentityCachePath() { return g_dataDir + L"\\engine-id.json"; }
+static bool LoadCachedIdentity() {
+    JVal c; LoadJson(IdentityCachePath(), c);
+    const JVal* meta = c.get(L"meta");
+    if (g_version.empty() || c.str(L"version") != g_version || c.str(L"ua").empty() || !meta || !meta->get(L"brands")) return false;
+    g_idUa = c.str(L"ua"); g_idMeta = *meta;
+    return true;
+}
+static void SaveCachedIdentity() {
+    JVal c = JVal::O();
+    c.set(L"version", JVal::S(g_version)); c.set(L"ua", JVal::S(g_idUa)); c.set(L"meta", g_idMeta);
+    WriteAll(IdentityCachePath(), ToUtf8(c.dump()));
+}
+
 static void IdentityFlush() {
+    Mark("identity ready");
     g_idReady = true;
     auto waiting = std::move(g_idWaiting); g_idWaiting.clear();
     for (auto& w : waiting) {
@@ -49,6 +64,7 @@ static void IdentityFlush() {
 
 static void IdentityProbe() {
     if (g_idProbing || g_idReady) return;
+    if (g_idAttempts == 0 && LoadCachedIdentity()) { IdentityFlush(); return; }
     if (!g_chrome) { if (++g_idAttempts < 40) SetTimer(g_hwnd, TIMER_IDENTITY, 100, nullptr); else IdentityFlush(); return; }
     g_idProbing = true;
     JVal p = JVal::O();
@@ -62,6 +78,7 @@ static void IdentityProbe() {
             JVal r, v;
             const JVal* res = nullptr;
             if (SUCCEEDED(hr) && json && JParse(json, r) && (res = r.get(L"result")) && JParse(res->str(L"value"), v) && BuildIdentity(v)) {
+                SaveCachedIdentity();
                 IdentityFlush();
             } else if (++g_idAttempts < 40) {
                 SetTimer(g_hwnd, TIMER_IDENTITY, 100, nullptr);
@@ -89,8 +106,7 @@ static void ApplyIdentity(Tab* t, std::function<void()> cont) {
     JVal p = JVal::O();
     p.set(L"userAgent", JVal::S(ua));
     p.set(L"userAgentMetadata", meta);
-    auto done = std::make_shared<std::function<void()>>(std::move(cont));
-    HRESULT hr = t->wv->CallDevToolsProtocolMethod(L"Emulation.setUserAgentOverride", p.dump().c_str(),
-        Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>([done](HRESULT, LPCWSTR) { (*done)(); return S_OK; }).Get());
-    if (FAILED(hr)) (*done)();
+    t->wv->CallDevToolsProtocolMethod(L"Emulation.setUserAgentOverride", p.dump().c_str(),
+        Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>([](HRESULT, LPCWSTR) { return S_OK; }).Get());
+    cont();
 }

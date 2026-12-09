@@ -13,7 +13,6 @@ static bool SiteListed(const std::wstring& key, const std::wstring& host) {
 static bool KeepAwake(const Tab* t) { return t && SiteListed(L"awakeSites", HostOf(t->url.empty() ? t->pendingUrl : t->url)); }
 
 static std::unordered_set<std::wstring> g_adHosts;
-static std::vector<std::wstring> g_adList;
 static std::wstring AdListPath() { return g_dataDir + L"\\adhosts.txt"; }
 
 static std::vector<std::wstring> ParseAdList(const std::string& raw) {
@@ -31,7 +30,6 @@ static std::vector<std::wstring> ParseAdList(const std::string& raw) {
 
 static void SetAdList(std::vector<std::wstring> list) {
     g_adHosts = std::unordered_set<std::wstring>(list.begin(), list.end());
-    g_adList = std::move(list);
 }
 
 static void LoadAdHosts() {
@@ -70,7 +68,10 @@ static void AddAdFilters(Tab* t) {
         for (auto& h : k) add(h, !IsYouTubeHost(h));
     }
     if (g_dev && _wgetenv(L"UMBRA_TEST_NO_AD_FILTERS")) return;
-    for (auto& h : g_adList) add(h);
+    if (all) w22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+        (COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS)(COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT |
+                                                         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_SHARED_WORKER));
+    else t->wv->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
 }
 
 static HRESULT AdFilter(int tab, ICoreWebView2WebResourceRequestedEventArgs* a) {

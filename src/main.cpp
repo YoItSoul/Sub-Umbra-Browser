@@ -145,6 +145,15 @@ static std::vector<std::wstring> g_httpAllowed;
 static std::vector<std::wstring> g_origins;
 static bool g_closeFinished = false;
 static bool g_dev = false;
+static void Mark(const char* what) {
+    static int on = -1;
+    if (on < 0) on = (g_dev && _wgetenv(L"UMBRA_TEST_TRACE")) ? 1 : 0;
+    if (!on) return;
+    FILETIME c, e, k, u, now; GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u); GetSystemTimePreciseAsFileTime(&now);
+    ULONGLONG ms = ((((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime) - (((ULONGLONG)c.dwHighDateTime << 32) | c.dwLowDateTime)) / 10000;
+    FILE* f = nullptr;
+    if (!_wfopen_s(&f, (g_dataDir + L"\\trace.txt").c_str(), L"a") && f) { fprintf(f, "%6llu %s\n", ms, what); fclose(f); }
+}
 static bool g_restarted = false;
 static bool g_kidRun = false;
 static bool g_kiosk = false;
@@ -897,8 +906,8 @@ static const wchar_t* kPageScript = LR"JS((() => {
     return last ? last.value : "";
   };
   let state = "";
-  const identField = () => Array.from(document.querySelectorAll("input")).find(i => textLike(i) && vis(i) &&
-    (/username/i.test(i.autocomplete || "") || /^(identifier|identifierId|loginfmt|login|username|user)$/i.test(i.name || i.id || "")));
+  const identField = () => Array.from(document.querySelectorAll("input")).find(i => textLike(i) &&
+    (/username/i.test(i.autocomplete || "") || /^(identifier|identifierId|loginfmt|login|username|user)$/i.test(i.name || i.id || "")) && vis(i));
   const report = () => {
     const f = pwFields();
     const st = !f.length ? (identField() ? "ident" : "none")
@@ -906,7 +915,8 @@ static const wchar_t* kPageScript = LR"JS((() => {
     if (st !== state) { state = st; post({ umbra: "fields", state: st }); }
   };
   let timer = 0;
-  const later = () => { if (!timer) timer = setTimeout(() => { timer = 0; report(); }, 350); };
+  const later = () => { if (!timer && !document.hidden) timer = setTimeout(() => { timer = 0; report(); }, 350); };
+  document.addEventListener("visibilitychange", later);
   let last = 0;
   const capture = e => {
     if (!e.isTrusted) return;
@@ -1150,6 +1160,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) {
+            Mark("tab navigation completed");
             Tab* t = FindTab(id);
             if (!t) return S_OK;
             t->loading = false;
@@ -1300,6 +1311,7 @@ static void CreateWebView(Tab* t) {
                 if (t) { t->creating = false; SendTab(*t); }
                 return S_OK;
             }
+            Mark("tab view created");
             t->creating = false;
             t->ctrl = c;
             c->get_CoreWebView2(&t->wv);
@@ -1320,7 +1332,9 @@ static void CreateWebView(Tab* t) {
             ComPtr<ICoreWebView2_8> w8;
             if (t->muted && SUCCEEDED(t->wv.As(&w8))) w8->put_IsMuted(TRUE);
             ApplyWellZoom(t);
+            Mark("tab configured");
             ApplyIdentity(t, [id, opener]() {
+                Mark("tab identity set, navigating");
                 Tab* t = FindTab(id);
                 if (!t || !t->wv) { if (opener) opener(nullptr); return; }
                 if (opener) {
@@ -1608,7 +1622,7 @@ static HRESULT ServeUi(ICoreWebView2WebResourceRequestedEventArgs* args, int vie
     std::wstring path = slash == std::wstring::npos ? L"" : uri.substr(slash + 1);
     path = path.substr(0, path.find_first_of(L"?#"));
     std::string body; int status = 200;
-    if (path == L"shell" && view == 1) body = LoadUiFile(L"shell.html");
+    if (path == L"shell" && view == 1) { Mark("shell requested"); body = LoadUiFile(L"shell.html"); Mark("shell unpacked"); }
     else if ((path == L"newtab" || path == L"insecure") || (path == L"vault" && view == 2)) {
         body = LoadUiFile(path + L".html");
         std::string accent = ToUtf8(g_settings.str(L"accent", L"#8b7cff"));
@@ -1629,6 +1643,7 @@ static HRESULT ServeUi(ICoreWebView2WebResourceRequestedEventArgs* args, int vie
         L"Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:";
     env->CreateWebResourceResponse(st.Get(), status, status == 200 ? L"OK" : L"Not Found", headers.c_str(), &resp);
     args->put_Response(resp.Get());
+    if (path == L"shell") Mark("shell served");
     return S_OK;
 }
 
@@ -1813,6 +1828,7 @@ static void OnUiMessage(const JVal& m) {
     int id = (int)m.num(L"id", 0);
     Tab* t = Active();
     if (type == L"ready") {
+        Mark("shell ready");
         g_uiReady = true;
         FamilyStart();
         JVal init = JVal::O();
@@ -1997,12 +2013,17 @@ static void CreateChrome() {
 
             g_host = CreateWindowExW(0, kHostClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                      0, 0, 0, 0, g_hwnd, nullptr, g_inst, nullptr);
+            Mark("shell view created");
             ApplyProfileSettings();
+            Mark("profile settings");
             TrimSiteCaches();
+            Mark("site caches trimmed");
             RefreshBrowserRegistration();
+            Mark("registration");
             Layout();
             g_chrome->Navigate(kShellUrl);
             OpenStartupTabs();
+            Mark("startup tabs requested");
             UpdateAdHosts();
             return S_OK;
         }).Get());
@@ -2030,6 +2051,7 @@ static void CreateEnvironment() {
                     return S_OK;
                 }
                 g_env = env;
+                Mark("engine ready");
                 LPWSTR v; env->get_BrowserVersionString(&v); g_version = Take(v);
                 CreateChrome();
                 return S_OK;
@@ -2227,6 +2249,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         else if (wp == TIMER_SHOW) {
             KillTimer(h, wp);
             if (!g_shown) {
+                Mark("window shown");
                 g_shown = true;
                 const JVal* w = g_session.get(L"window");
                 ShowWindow(h, (w && w->boolean(L"max")) ? SW_SHOWMAXIMIZED : SW_SHOW);
@@ -2451,7 +2474,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION);
     SetTimer(g_hwnd, TIMER_SHOW, 2500, nullptr);
 
+    Mark("window created, starting engine");
     CreateEnvironment();
+    Mark("engine requested");
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {

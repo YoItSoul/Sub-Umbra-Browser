@@ -240,8 +240,17 @@ not a browser tab; an approved YouTube video's tile picture comes from `i.ytimg.
 
 - Ad blocking: about 3,600 ad and tracking servers from [Peter Lowe's list](https://pgl.yoyo.org/adservers/)
   (free for personal use; snapshot in `data/adhosts.txt`, refreshed weekly into `adhosts.txt`, skipped
-  behind a SOCKS proxy). Each server is its own request filter, so only requests to a listed server
-  reach Umbra; the cost on ad-free pages is about 5 ms per load. Ads can be allowed per site.
+  behind a SOCKS proxy). Page and shared-worker requests are checked against the list in a hash set;
+  service workers are left alone, since intercepting them breaks some sites (YouTube). Ads can be
+  allowed per site.
+- Start-up: about 0.5 s from launch to a drawn new tab, and a new tab is ready at once (measured
+  2026-12-09). Until then each listed ad server had its own request filter, and the engine re-checks
+  its whole filter list on every addition, so preparing a tab took about 4 seconds and froze the window.
+  Page loads measured the same either way (Wikipedia, CNN, The Verge).
+- What websites see (user agent and client hints) is read from the engine once per engine version and
+  kept in `engine-id.json`, so tabs don't wait for it at start-up.
+- The page script that spots sign-in forms only measures fields that could be a sign-in, and only in
+  the visible tab; the new tab clock wakes once a minute.
 - Background tabs sleep (frozen) after 15 minutes and unload (memory freed, reloaded on click,
   back/forward history lost) after an hour. Tabs playing audio never do.
 - Keep-awake sites (padlock panel or Settings, Performance) never sleep, unload or drop to low
@@ -251,7 +260,8 @@ not a browser tab; an approved YouTube video's tile picture comes from `i.ytimg.
   sites' offline copies (Cache Storage, which Gmail, YouTube and Office fill to hundreds of MB) are
   cleared at start-up once over the limit. Cookies, site storage and service workers stay, so
   nobody is signed out.
-- Dev only: `UMBRA_TEST_NO_AD_FILTERS` skips the ad filters for overhead measurements.
+- Dev only: `UMBRA_TEST_NO_AD_FILTERS` skips the ad filters for overhead measurements, and
+  `UMBRA_TEST_TRACE` writes start-up milestones (milliseconds since launch) to `trace.txt` in the data folder.
 
 ## Security
 
@@ -541,6 +551,8 @@ narrow sign-in signals (HTTPS, top frame, size-capped) and cannot load either.
 Kid mode: `KidProfile\`, `kidsession.json`, `kidbookmarks.json`, `kidhistory.json`, `kidlog.json`
 (alerts), `kidtime.json` (screen time, five weeks), `tileicons.json` (tile pictures). Adults' focus budget: `focustime.json`.
 Family sync: `family.json` (family key, sealed parent key, device list, alerts).
+`engine-id.json`: what websites are told about the engine (see Performance). `Update\`: a downloaded update
+waiting to be installed.
 
 ## License
 
