@@ -70,7 +70,7 @@ static void AddAdFilters(Tab* t) {
         std::vector<std::wstring> k; KidFilterHosts(k);
         for (auto& h : k) add(h, !IsYouTubeHost(h));
     }
-    if (g_dev && _wgetenv(L"UMBRA_TEST_NO_AD_FILTERS")) return;
+    if (g_dev && HasEnv(L"UMBRA_TEST_NO_AD_FILTERS")) return;
     t->wv->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
 }
 

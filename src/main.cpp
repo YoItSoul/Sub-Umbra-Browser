@@ -146,10 +146,16 @@ static std::vector<std::wstring> g_httpAllowed;
 static std::vector<std::wstring> g_origins;
 static bool g_closeFinished = false;
 static bool g_dev = false;
-static int TestBare() { const wchar_t* v = g_dev ? _wgetenv(L"UMBRA_TEST_BARE") : nullptr; return v ? _wtoi(v) : 0; }
+static bool HasEnv(const wchar_t* name) { return GetEnvironmentVariableW(name, nullptr, 0) > 0; }
+static std::wstring EnvVar(const wchar_t* name) {
+    std::wstring v(GetEnvironmentVariableW(name, nullptr, 0), L'\0');
+    v.resize(v.empty() ? 0 : GetEnvironmentVariableW(name, v.data(), (DWORD)v.size()));
+    return v;
+}
+static int TestBare() { return g_dev ? _wtoi(EnvVar(L"UMBRA_TEST_BARE").c_str()) : 0; }
 static void Mark(const char* what) {
     static int on = -1;
-    if (on < 0) on = (g_dev && _wgetenv(L"UMBRA_TEST_TRACE")) ? 1 : 0;
+    if (on < 0) on = (g_dev && HasEnv(L"UMBRA_TEST_TRACE")) ? 1 : 0;
     if (!on) return;
     FILETIME c, e, k, u, now; GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u); GetSystemTimePreciseAsFileTime(&now);
     ULONGLONG ms = ((((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime) - (((ULONGLONG)c.dwHighDateTime << 32) | c.dwLowDateTime)) / 10000;
@@ -2381,10 +2387,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         if (HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, restartFrom)) { WaitForSingleObject(p, 15000); CloseHandle(p); }
     }
 
-    const wchar_t* instance = dev && _wgetenv(L"UMBRA_DATA_DIR") ? L"Local\\Umbra.Browser.Test" : L"Local\\Umbra.Browser.Instance";
+    const wchar_t* instance = dev && HasEnv(L"UMBRA_DATA_DIR") ? L"Local\\Umbra.Browser.Test" : L"Local\\Umbra.Browser.Instance";
     std::wstring instanceName = instance;
-    if (dev && _wgetenv(L"UMBRA_DATA_DIR") && _wgetenv(L"UMBRA_TEST_INSTANCE")) instanceName += std::wstring(L".") + _wgetenv(L"UMBRA_TEST_INSTANCE");
-    if (dev && _wgetenv(L"UMBRA_DATA_DIR")) g_wndClass = L"UmbraWindow." + instanceName.substr(6);
+    if (dev && HasEnv(L"UMBRA_DATA_DIR") && HasEnv(L"UMBRA_TEST_INSTANCE")) instanceName += L"." + EnvVar(L"UMBRA_TEST_INSTANCE");
+    if (dev && HasEnv(L"UMBRA_DATA_DIR")) g_wndClass = L"UmbraWindow." + instanceName.substr(6);
     HANDLE mutex = CreateMutexW(nullptr, TRUE, instanceName.c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND closing = FindWindowW(g_wndClass.c_str(), nullptr);
@@ -2424,7 +2430,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     UpdateStartup();
     LoadJson(g_dataDir + L"\\settings.json", g_settings);
     g_kidRun = g_settings.boolean(L"kidMode");
-    if (KidMode() && !(g_dev && _wgetenv(L"UMBRA_TEST_KID"))) { g_dev = false; g_uiDir.clear(); }
+    if (KidMode() && !(g_dev && HasEnv(L"UMBRA_TEST_KID"))) { g_dev = false; g_uiDir.clear(); }
     LoadBookmarks();
     LoadAdHosts();
     SettingsDefaults();

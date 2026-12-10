@@ -157,7 +157,7 @@ static bool SharedInstalled() { return GetFileAttributesW(SharedExe().c_str()) !
 static bool RunningShared() { return _wcsicmp(SelfExe().c_str(), SharedExe().c_str()) == 0; }
 
 static bool IsAdminAccount() {
-    if (g_dev && _wgetenv(L"UMBRA_TEST_NOT_ADMIN")) return false;
+    if (g_dev && HasEnv(L"UMBRA_TEST_NOT_ADMIN")) return false;
     HANDLE tok = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return true;
     bool admin = false;
@@ -220,7 +220,7 @@ static int InstallShared() {
     if (_wcsicmp(src.c_str(), dst.c_str()) != 0 && !CopyFileW(src.c_str(), dst.c_str(), FALSE))
         return GetLastError() == ERROR_SHARING_VIOLATION ? ACCT_BUSY : ACCT_FAIL;
     std::wstring lnkDir = dir;
-    if (!(g_dev && _wgetenv(L"UMBRA_TEST_INSTALL_DIR"))) { PWSTR p = nullptr; SHGetKnownFolderPath(FOLDERID_CommonPrograms, 0, nullptr, &p); lnkDir = Take(p); }
+    if (!(g_dev && HasEnv(L"UMBRA_TEST_INSTALL_DIR"))) { PWSTR p = nullptr; SHGetKnownFolderPath(FOLDERID_CommonPrograms, 0, nullptr, &p); lnkDir = Take(p); }
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     ComPtr<IShellLinkW> link; ComPtr<IPersistFile> pf;
     if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
@@ -234,7 +234,7 @@ static int InstallShared() {
 static int AccountTool(bool lock, const std::wstring& sidStr) {
     PSID sid = nullptr;
     if (sidStr.empty() || !ConvertStringSidToSidW(sidStr.c_str(), &sid)) return ACCT_BADSID;
-    bool admin = !(g_dev && _wgetenv(L"UMBRA_TEST_NOT_ADMIN")) && SidIsAdmin(sid);
+    bool admin = !(g_dev && HasEnv(L"UMBRA_TEST_NOT_ADMIN")) && SidIsAdmin(sid);
     LocalFree(sid);
     if (admin && lock) return ACCT_ADMIN;
     HKEY root = HKEY_USERS; std::wstring base = sidStr;
@@ -275,7 +275,7 @@ static int KidShellWatch() {
 
 static void RunElevated(const std::wstring& args, std::function<void(int)> done) {
     std::wstring exe = SelfExe(), a = args + (g_dev ? L" --dev" : L"");
-    bool test = g_dev && _wgetenv(L"UMBRA_TEST_NO_ELEVATE");
+    bool test = g_dev && HasEnv(L"UMBRA_TEST_NO_ELEVATE");
     std::thread([exe, a, test, done] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         DWORD code = ACCT_FAIL;

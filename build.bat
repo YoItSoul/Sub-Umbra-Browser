@@ -4,6 +4,7 @@ set ROOT=%~dp0
 set VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe
 for /f "tokens=*" %%i in ('call "%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath') do set VSDIR=%%i
 if not defined VSDIR ( echo Visual Studio C++ tools not found & exit /b 1 )
+set "PATH=%PATH%;%ProgramFiles(x86)%\Microsoft Visual Studio\Installer"
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 
 set WV2=%ROOT%deps\webview2\build\native
@@ -25,7 +26,7 @@ if not exist "%WV2%\include\WebView2.h" (
 )
 
 if not exist "%ROOT%obj\pack" mkdir "%ROOT%obj\pack"
-cl /nologo /O1 /MT /W3 /utf-8 /DUNICODE /D_UNICODE /Fo"%ROOT%obj\pack.obj" "%ROOT%tools\pack.cpp" /Fe"%ROOT%obj\pack.exe" /link cabinet.lib >nul || exit /b 1
+cl /nologo /O1 /MT /W3 /EHsc /utf-8 /DUNICODE /D_UNICODE /Fo"%ROOT%obj\pack.obj" "%ROOT%tools\pack.cpp" /Fe"%ROOT%obj\pack.exe" /link cabinet.lib >nul || exit /b 1
 for %%f in (shell newtab insecure vault) do "%ROOT%obj\pack.exe" "%ROOT%ui\%%f.html" "%ROOT%obj\pack\%%f.html.lz" || exit /b 1
 for %%f in (wordlist adhosts) do "%ROOT%obj\pack.exe" "%ROOT%data\%%f.txt" "%ROOT%obj\pack\%%f.txt.lz" || exit /b 1
 

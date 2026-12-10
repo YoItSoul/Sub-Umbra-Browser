@@ -2,7 +2,7 @@
 static const wchar_t kBrowserProgId[] = L"UmbraHTML";
 static bool g_defaultAsked = false;
 
-static bool DefaultTestMode() { return g_dev && _wgetenv(L"UMBRA_DATA_DIR"); }
+static bool DefaultTestMode() { return g_dev && HasEnv(L"UMBRA_DATA_DIR"); }
 static std::wstring RegRoot() { return DefaultTestMode() ? L"Software\\UmbraTestReg\\" : L""; }
 
 static bool RegStr(const std::wstring& key, const wchar_t* name, const std::wstring& val) {

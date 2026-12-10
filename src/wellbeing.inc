@@ -295,7 +295,7 @@ static void WellTick() {
     Tab* t = Active();
     LASTINPUTINFO li{sizeof li}; GetLastInputInfo(&li);
     bool inputRecent = GetTickCount() - li.dwTime < 120000;
-    bool testActive = g_dev && _wgetenv(L"UMBRA_TEST_ACTIVE");
+    bool testActive = g_dev && HasEnv(L"UMBRA_TEST_ACTIVE");
     bool active = (testActive || (GetForegroundWindow() == g_hwnd && !IsIconic(g_hwnd) && (inputRecent || (t && t->audio)))) && !(t && t->wellShown);
     if (active && dt > 0) {
         JVal& d = Today();

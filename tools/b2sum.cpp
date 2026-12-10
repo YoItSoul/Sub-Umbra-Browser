@@ -5,8 +5,8 @@ extern "C" {
 }
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: b2sum <file> [expected]\n"); return 2; }
-    FILE* f = std::fopen(argv[1], "rb");
-    if (!f) { std::fprintf(stderr, "b2sum: can't open %s\n", argv[1]); return 2; }
+    FILE* f = nullptr;
+    if (fopen_s(&f, argv[1], "rb") || !f) { std::fprintf(stderr, "b2sum: can't open %s\n", argv[1]); return 2; }
     crypto_blake2b_ctx ctx; crypto_blake2b_init(&ctx, 64);
     static unsigned char buf[1 << 16]; size_t n;
     while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) crypto_blake2b_update(&ctx, buf, n);

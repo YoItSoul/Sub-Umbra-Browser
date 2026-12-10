@@ -1,5 +1,6 @@
 #include "../src/crypto.h"
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
@@ -28,7 +29,8 @@ static bool WriteAll(const char* path, const void* p, size_t n) {
 }
 
 static std::string Prompt(const char* label) {
-    if (const char* t = getenv("UMBRA_SIGN_TEST_PASS")) return t;
+    char* t = nullptr; size_t tn = 0;
+    if (!_dupenv_s(&t, &tn, "UMBRA_SIGN_TEST_PASS") && t) { std::string s = t; free(t); return s; }
     HANDLE in = GetStdHandle(STD_INPUT_HANDLE); DWORD mode = 0;
     if (!GetConsoleMode(in, &mode)) { fprintf(stderr, "umbra-sign: run this in a console window (the passphrase is typed, not piped)\n"); exit(2); }
     fprintf(stderr, "%s", label);

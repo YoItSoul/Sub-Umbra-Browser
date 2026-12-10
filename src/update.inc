@@ -6,7 +6,7 @@ static std::wstring g_updState, g_updNext, g_updError;
 static bool g_updToasted = false, g_updRestart = false;
 
 static std::wstring UpdateDir() { return g_dataDir + L"\\Update"; }
-static bool UpdTestMode() { return g_dev && _wgetenv(L"UMBRA_TEST_UPDATE_DIR"); }
+static bool UpdTestMode() { return g_dev && HasEnv(L"UMBRA_TEST_UPDATE_DIR"); }
 
 static bool UpdUnhex(const std::string& s, uint8_t* out, size_t n) {
     if (s.size() != n * 2) return false;
@@ -25,7 +25,7 @@ static std::string UpdHex(const uint8_t* p, size_t n) {
 }
 static bool UpdKey(uint8_t pk[32]) {
     std::string hex = kUpdateKey;
-    if (UpdTestMode()) if (const wchar_t* t = _wgetenv(L"UMBRA_TEST_UPDATE_KEY")) hex = ToUtf8(t);
+    if (UpdTestMode()) if (HasEnv(L"UMBRA_TEST_UPDATE_KEY")) hex = ToUtf8(EnvVar(L"UMBRA_TEST_UPDATE_KEY"));
     return UpdUnhex(hex, pk, 32);
 }
 
@@ -81,7 +81,7 @@ static bool StagedUpdate(UpdInfo& u, std::string* exeOut = nullptr) {
 }
 
 static bool UpdFetch(const std::wstring& name, const std::wstring& version, std::string& out, size_t max, const std::wstring& proxy) {
-    if (UpdTestMode()) return ReadAll(std::wstring(_wgetenv(L"UMBRA_TEST_UPDATE_DIR")) + L"\\" + name, out) && out.size() <= max;
+    if (UpdTestMode()) return ReadAll(EnvVar(L"UMBRA_TEST_UPDATE_DIR") + L"\\" + name, out) && out.size() <= max;
     std::wstring path = std::wstring(kUpdateRepo) + (version.empty() ? L"/releases/latest/download/" : L"/releases/download/v" + version + L"/") + name;
     return HttpsGet(L"github.com", path.c_str(), out, proxy, nullptr, max);
 }
