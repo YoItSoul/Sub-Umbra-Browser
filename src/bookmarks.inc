@@ -39,7 +39,7 @@ static void LoadBookmarks() {
 
 static void SendBookmarks() {
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"bookmarks")); m.set(L"items", g_bookmarks);
-    Send(m);
+    Broadcast(m);
 }
 
 struct BookmarkSource { std::wstring id, name, path; };

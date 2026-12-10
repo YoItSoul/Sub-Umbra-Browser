@@ -176,7 +176,7 @@ static HANDLE OpenTorLocked(const std::wstring& path) {
 static void SendTorState() {
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"torState"));
     m.set(L"installed", JVal::B(TorAvailable())); m.set(L"install", JVal::S(g_torInstall));
-    Send(m);
+    Broadcast(m);
 }
 static void OpenGhostTab(const std::wstring& url);
 static void TorDownload() {
@@ -241,12 +241,12 @@ static std::wstring GhostUdf() { return g_dataDir + L"\\GhostTor"; }
 static void SendGhostStatus() {
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"ghostStatus"));
     m.set(L"tor", JVal::B(g_ghostTor)); m.set(L"state", JVal::S(g_torState)); m.set(L"progress", JVal::N(g_torProgress));
-    Send(m);
+    Broadcast(m);
 }
 
 static void StopTor() {
     ++g_torGen;
-    KillTimer(g_hwnd, TIMER_TOR);
+    KillTimer(g_app, TIMER_TOR);
     if (g_torProc) { TerminateProcess(g_torProc, 0); CloseHandle(g_torProc); g_torProc = nullptr; }
     if (g_torJob) { CloseHandle(g_torJob); g_torJob = nullptr; }
     g_torPort = 0; g_torProgress = 0; g_torState = L"off";
@@ -285,9 +285,9 @@ static void StartTor() {
     ResumeThread(pi.hThread); CloseHandle(pi.hThread);
     g_torProc = pi.hProcess;
     g_torState = L"starting"; g_torProgress = 0;
-    SetTimer(g_hwnd, TIMER_TOR, 120000, nullptr);
+    SetTimer(g_app, TIMER_TOR, 120000, nullptr);
     SendGhostStatus();
-    HWND hwnd = g_hwnd;
+    HWND hwnd = g_app;
     std::thread([rd, gen, hwnd] {
         std::string buf; char chunk[1024]; DWORD n = 0;
         while (ReadFile(rd, chunk, sizeof chunk, &n, nullptr) && n) {
@@ -360,13 +360,13 @@ static void OnTorMessage(WPARAM gen, LPARAM lp) {
     g_torProgress = std::min(code, 100);
     if (g_torProgress >= 100 && g_torState == L"starting") {
         g_torState = L"ready";
-        KillTimer(g_hwnd, TIMER_TOR);
+        KillTimer(g_app, TIMER_TOR);
         CreateGhostEnv();
     }
     SendGhostStatus();
 }
 static void OnTorTimeout() {
-    KillTimer(g_hwnd, TIMER_TOR);
+    KillTimer(g_app, TIMER_TOR);
     if (g_torState != L"starting") return;
     StopTor();
     g_torState = L"failed";

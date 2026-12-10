@@ -59,7 +59,7 @@ static void SendDefaultState() {
     m.set(L"type", JVal::S(L"defBrowserState"));
     m.set(L"registered", JVal::B(BrowserRegistered()));
     m.set(L"isDefault", JVal::B(BrowserIsDefault()));
-    Send(m);
+    Broadcast(m);
 }
 
 static void MakeDefaultBrowser() {

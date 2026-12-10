@@ -84,9 +84,10 @@ static void HookDownloads(Tab* t) {
     EventRegistrationToken tok;
     w4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* a) {
+            InWin in(WinOfTab(id));
             LPWSTR p = nullptr; a->get_ResultFilePath(&p);
             std::wstring path = Take(p);
-            if (!KidMode()) { JVal seen = JVal::O(); seen.set(L"type", JVal::S(L"downloadSeen")); Send(seen); }
+            if (!KidMode()) { JVal seen = JVal::O(); seen.set(L"type", JVal::S(L"downloadSeen")); Broadcast(seen); }
             if (!RiskyFile(path) || !(g_settings.boolean(L"downloadGuard", true) || KidMode())) return S_OK;
             std::wstring name = path.substr(path.find_last_of(L"\\/") + 1);
             Tab* t = FindTab(id);
@@ -132,7 +133,7 @@ static void RelieveMemory() {
     ULONGLONG now = GetTickCount64();
     for (auto& up : g_tabs) {
         Tab* t = up.get();
-        if (t->id == g_activeId || !t->ctrl || t->creating || t->audio || KeepAwake(t) || now - t->lastActive < 120000) continue;
+        if (Showing(t) || !t->ctrl || t->creating || t->audio || KeepAwake(t) || now - t->lastActive < 120000) continue;
         if (!pick || t->lastActive < pick->lastActive) pick = t;
     }
     if (pick) UnloadTab(pick);

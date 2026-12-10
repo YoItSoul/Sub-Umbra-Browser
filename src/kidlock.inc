@@ -10,7 +10,7 @@ static bool ScreenLockWanted() {
 static void EdgeGestures(bool block) {
     static const PROPERTYKEY kDisableTouch = {{0x32CE38B2, 0x2C9A, 0x41B1, {0x9B, 0xC5, 0xB3, 0x78, 0x43, 0x94, 0xAA, 0x44}}, 2};
     ComPtr<IPropertyStore> ps;
-    if (FAILED(SHGetPropertyStoreForWindow(g_hwnd, IID_PPV_ARGS(&ps)))) return;
+    if (FAILED(SHGetPropertyStoreForWindow(g_w->hwnd, IID_PPV_ARGS(&ps)))) return;
     PROPVARIANT v; PropVariantInit(&v);
     v.vt = VT_BOOL; v.boolVal = block ? VARIANT_TRUE : VARIANT_FALSE;
     ps->SetValue(kDisableTouch, v);
@@ -18,29 +18,29 @@ static void EdgeGestures(bool block) {
 
 static RECT LockMonitorRect() {
     MONITORINFO mi{sizeof(mi)};
-    GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
+    GetMonitorInfoW(MonitorFromWindow(g_w->hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
     return mi.rcMonitor;
 }
 static void SetKiosk(bool on) {
     if (on == g_kiosk) return;
-    if (g_fullscreen) { g_htmlFullscreen = false; g_f11 = false; SetFullscreen(false); }
+    if (g_w->fullscreen) { g_w->htmlFullscreen = false; g_w->f11 = false; SetFullscreen(false); }
     int corner = on ? 1  : 2;
     if (on) {
         g_kioskPrev.length = sizeof(g_kioskPrev);
-        GetWindowPlacement(g_hwnd, &g_kioskPrev);
-        if (IsZoomed(g_hwnd) || IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
-        g_kioskStyle = GetWindowLongW(g_hwnd, GWL_STYLE);
+        GetWindowPlacement(g_w->hwnd, &g_kioskPrev);
+        if (IsZoomed(g_w->hwnd) || IsIconic(g_w->hwnd)) ShowWindow(g_w->hwnd, SW_RESTORE);
+        g_kioskStyle = GetWindowLongW(g_w->hwnd, GWL_STYLE);
         g_kiosk = true;
-        SetWindowLongW(g_hwnd, GWL_STYLE, g_kioskStyle & ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU));
-        DwmSetWindowAttribute(g_hwnd, 33 , &corner, sizeof(corner));
+        SetWindowLongW(g_w->hwnd, GWL_STYLE, g_kioskStyle & ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU));
+        DwmSetWindowAttribute(g_w->hwnd, 33 , &corner, sizeof(corner));
         RECT r = LockMonitorRect();
-        SetWindowPos(g_hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        SetWindowPos(g_w->hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
     } else {
         g_kiosk = false;
-        SetWindowLongW(g_hwnd, GWL_STYLE, g_kioskStyle);
-        DwmSetWindowAttribute(g_hwnd, 33, &corner, sizeof(corner));
-        SetWindowPos(g_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
-        SetWindowPlacement(g_hwnd, &g_kioskPrev);
+        SetWindowLongW(g_w->hwnd, GWL_STYLE, g_kioskStyle);
+        DwmSetWindowAttribute(g_w->hwnd, 33, &corner, sizeof(corner));
+        SetWindowPos(g_w->hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+        SetWindowPlacement(g_w->hwnd, &g_kioskPrev);
     }
     Layout();
     SendWindowState();
@@ -71,7 +71,7 @@ static void CoverOtherMonitors() {
         RegisterClassExW(&wc); reg = true;
     }
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR mon, HDC, LPRECT r, LPARAM) -> BOOL {
-        if (mon == MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY)) return TRUE;
+        if (mon == MonitorFromWindow(g_w->hwnd, MONITOR_DEFAULTTOPRIMARY)) return TRUE;
         HWND c = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"UmbraCover", L"", WS_POPUP | WS_VISIBLE,
                                  r->left, r->top, r->right - r->left, r->bottom - r->top, nullptr, nullptr, g_inst, nullptr);
         if (c) g_covers.push_back(c);
@@ -100,13 +100,13 @@ static void ApplyScreenLock(bool on) {
     if (on) {
         SetKiosk(true);
         g_lockOn = true;
-        SetTimer(g_hwnd, TIMER_LOCK, 250, nullptr);
+        SetTimer(g_app, TIMER_LOCK, 250, nullptr);
         EdgeGestures(true);
         CoverOtherMonitors();
         LockSetForegroundWindow(LSFW_LOCK);
     } else {
         g_lockOn = false;
-        SetTimer(g_hwnd, TIMER_LOCK, 1000, nullptr);
+        SetTimer(g_app, TIMER_LOCK, 1000, nullptr);
         LockSetForegroundWindow(LSFW_UNLOCK);
         EdgeGestures(false);
         RemoveCovers();
@@ -117,24 +117,24 @@ static void ApplyScreenLock(bool on) {
 }
 
 static void LockTick() {
-    if (g_closing || !g_hwnd) return;
+    if (g_closing || !g_w->hwnd) return;
     if (g_kidShell && !g_kiosk) SetKiosk(true);
     bool want = ScreenLockWanted();
     if (want != g_lockOn) ApplyScreenLock(want);
     if (!g_lockOn) return;
-    if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
+    if (IsIconic(g_w->hwnd)) ShowWindow(g_w->hwnd, SW_RESTORE);
     RECT r = LockMonitorRect(), w;
-    GetWindowRect(g_hwnd, &w);
-    if (!g_fullscreen && !EqualRect(&r, &w))
-        SetWindowPos(g_hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+    GetWindowRect(g_w->hwnd, &w);
+    if (!g_w->fullscreen && !EqualRect(&r, &w))
+        SetWindowPos(g_w->hwnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
     ClipCursor(&r);
     HWND fg = GetForegroundWindow();
     if (!ForegroundIsOurs(fg)) {
         DWORD fgThread = GetWindowThreadProcessId(fg, nullptr), me = GetCurrentThreadId();
         bool attached = fgThread && fgThread != me && AttachThreadInput(me, fgThread, TRUE);
-        SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        BringWindowToTop(g_hwnd);
-        SetForegroundWindow(g_hwnd);
+        SetWindowPos(g_w->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        BringWindowToTop(g_w->hwnd);
+        SetForegroundWindow(g_w->hwnd);
         if (attached) AttachThreadInput(me, fgThread, FALSE);
         if (!ForegroundIsOurs(GetForegroundWindow())) {
             INPUT in[2]{};

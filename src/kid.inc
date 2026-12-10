@@ -732,6 +732,7 @@ static void KidHookFrames(Tab* t) {
     const int id = t->id;
     t->wv->add_FrameNavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* a) {
+            InWin in(WinOfTab(id));
             if (!Filtering()) return S_OK;
             LPWSTR v; a->get_Uri(&v); std::wstring uri = Take(v);
             std::wstring l = Lower(uri);

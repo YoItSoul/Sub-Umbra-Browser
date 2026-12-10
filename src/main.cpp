@@ -48,12 +48,30 @@ static const wchar_t* kProceedUrl = L"https://umbra.invalid/proceed?u=";
 static const wchar_t* kProceedAlwaysUrl = L"https://umbra.invalid/proceed?always=1&u=";
 static std::wstring g_wndClass = L"UmbraWindow";
 static const wchar_t* kHostClass = L"UmbraContentHost";
+static const wchar_t* kAppClass = L"UmbraApp";
 
-enum : UINT { WM_APP_RUN = WM_APP + 1, WM_APP_TRAY = WM_APP + 2, WM_APP_TOR = WM_APP + 3 };
+enum : UINT { WM_APP_RUN = WM_APP + 1, WM_APP_TRAY = WM_APP + 2, WM_APP_TOR = WM_APP + 3, WM_APP_QUIT = WM_APP + 4 };
 enum : UINT_PTR { TIMER_SLEEP = 1, TIMER_ENV_RETRY = 2, TIMER_SHOW = 3, TIMER_SAVE = 4, TIMER_CLOSE = 5, TIMER_VAULT = 6, TIMER_CLIP = 7, TIMER_KID = 8, TIMER_LOCK = 9, TIMER_TOR = 10, TIMER_UPDATE = 11, TIMER_IDENTITY = 12 };
+
+struct Win {
+    HWND hwnd = nullptr, host = nullptr;
+    ComPtr<ICoreWebView2Controller> chromeCtrl;
+    ComPtr<ICoreWebView2> chrome;
+    int activeId = 0;
+    bool uiReady = false, shown = false, showMax = false, fullscreen = false, f11 = false;
+    bool drawerOpen = false;
+    bool settingsPage = false;
+    bool htmlFullscreen = false, focusChrome = false;
+    double view[4] = {0, 0, 0, 0};
+    double strip = 40;
+    bool closingTabs = false;
+    WINDOWPLACEMENT prevPlacement{sizeof(WINDOWPLACEMENT)};
+    LONG prevStyle = 0;
+};
 
 struct Tab {
     int id = 0;
+    Win* win = nullptr;
     ComPtr<ICoreWebView2Controller> ctrl;
     ComPtr<ICoreWebView2> wv;
     std::wstring title, url, favicon, pendingUrl;
@@ -124,20 +142,25 @@ const std::vector<std::string_view>& vault::WordList() {
     if (words.size() != kWordCount) __fastfail(FAST_FAIL_FATAL_APP_EXIT);
     return words;
 }
-static HWND g_hwnd, g_host;
+static HWND g_app;
+static std::vector<std::unique_ptr<Win>> g_wins, g_closedWins;
+static Win* g_w = nullptr;
+static Win* g_lastWin = nullptr;
+static bool Alive(const Win* w) { for (auto& x : g_wins) if (x.get() == w) return true; return false; }
+static Win* LastWin() { return Alive(g_lastWin) ? g_lastWin : g_wins.front().get(); }
+static Win* WinOf(HWND h) { for (auto& w : g_wins) if (h && w->hwnd == h) return w.get(); return nullptr; }
+struct InWin {
+    Win* prev;
+    explicit InWin(Win* w) : prev(g_w) { if (w) g_w = w; }
+    ~InWin() { g_w = Alive(prev) ? prev : LastWin(); }
+    InWin(const InWin&) = delete;
+    InWin& operator=(const InWin&) = delete;
+};
 static ComPtr<ICoreWebView2Environment> g_env;
 static ComPtr<ICoreWebView2Environment> g_ghostEnv;
-static ComPtr<ICoreWebView2Controller> g_chromeCtrl;
-static ComPtr<ICoreWebView2> g_chrome;
 static std::vector<std::unique_ptr<Tab>> g_tabs;
-static int g_activeId = 0, g_nextId = 1, g_envAttempt = 0;
-static bool g_uiReady = false, g_shown = false, g_fullscreen = false, g_f11 = false;
-static bool g_drawerOpen = false;
-static bool g_settingsPage = false;
-static bool g_htmlFullscreen = false, g_focusChrome = false, g_restarting = false, g_closing = false;
-static double g_view[4] = {0, 0, 0, 0};
-static WINDOWPLACEMENT g_prevPlacement{sizeof(WINDOWPLACEMENT)};
-static LONG g_prevStyle = 0;
+static int g_nextId = 1, g_envAttempt = 0;
+static bool g_restarting = false, g_closing = false;
 static std::wstring g_dataDir, g_uiDir, g_runningArgs, g_version;
 static std::vector<std::wstring> g_closedStack, g_startUrls;
 static JVal g_settings = JVal::O();
@@ -171,6 +194,7 @@ static bool g_sessionEnding = false;
 static std::vector<std::wstring> g_promptedSites;
 static HWND g_vaultWnd = nullptr;
 static bool g_vaultShown = false;
+static Win* g_vaultWin = nullptr;
 static ComPtr<ICoreWebView2Controller> g_vaultCtrl;
 static void HideVault();
 static void ApplyVaultCapture();
@@ -221,10 +245,12 @@ static std::wstring Trim(const std::wstring& s) {
     size_t a = s.find_first_not_of(L" \t\r\n"), b = s.find_last_not_of(L" \t\r\n");
     return a == std::wstring::npos ? L"" : s.substr(a, b - a + 1);
 }
-static double Scale() { return g_hwnd ? GetDpiForWindow(g_hwnd) / 96.0 : 1.0; }
+static double Scale() { return g_w->hwnd ? GetDpiForWindow(g_w->hwnd) / 96.0 : 1.0; }
 
 static void RunLater(std::function<void()> fn) {
-    PostMessageW(g_hwnd, WM_APP_RUN, 0, (LPARAM) new std::function<void()>(std::move(fn)));
+    Win* w = g_w;
+    auto* job = new std::function<void()>([w, fn = std::move(fn)] { InWin in(Alive(w) ? w : nullptr); fn(); });
+    if (!PostMessageW(g_app, WM_APP_RUN, 0, (LPARAM)job)) delete job;
 }
 
 static std::wstring UrlEncode(const std::wstring& w) {
@@ -624,15 +650,37 @@ static int IndexOf(int id) {
     for (size_t i = 0; i < g_tabs.size(); ++i) if (g_tabs[i]->id == id) return (int)i;
     return -1;
 }
-static Tab* Active() { return FindTab(g_activeId); }
+static Tab* Active() { return FindTab(g_w->activeId); }
 static ComPtr<ICoreWebView2Environment> EnvOf(int tab) {
     Tab* t = FindTab(tab);
     return (t && t->tor) ? g_ghostEnv : g_env;
 }
 
 static void Send(const JVal& msg) {
-    if (g_uiReady && g_chrome) g_chrome->PostWebMessageAsJson(msg.dump().c_str());
+    if (g_w->uiReady && g_w->chrome) g_w->chrome->PostWebMessageAsJson(msg.dump().c_str());
 }
+static void Broadcast(const JVal& msg) {
+    std::wstring json = msg.dump();
+    for (auto& w : g_wins) if (w->uiReady && w->chrome) w->chrome->PostWebMessageAsJson(json.c_str());
+}
+static std::vector<Tab*> TabsIn(const Win* w) {
+    std::vector<Tab*> v;
+    for (auto& t : g_tabs) if (t->win == w) v.push_back(t.get());
+    return v;
+}
+static Win* WinOfTab(int id) {
+    for (auto& t : g_tabs) if (t->id == id) return t->win;
+    return nullptr;
+}
+static ComPtr<ICoreWebView2> AnyChrome() {
+    for (auto& w : g_wins) if (w->chrome) return w->chrome;
+    return nullptr;
+}
+static Win* ForegroundWin() {
+    Win* w = WinOf(GetForegroundWindow());
+    return w && !IsIconic(w->hwnd) ? w : nullptr;
+}
+static bool Showing(const Tab* t) { return t && t->win && t->win->activeId == t->id; }
 static bool KidBlockedAddress(int tab, std::wstring& shown);
 static JVal TabJson(const Tab& t) {
     JVal j = JVal::O();
@@ -674,21 +722,22 @@ static void UpdateTitle() {
         JVal j = TabJson(*t);
         s = j.str(L"title") + L" - Umbra";
     }
-    SetWindowTextW(g_hwnd, s.c_str());
+    SetWindowTextW(g_w->hwnd, s.c_str());
 }
 static void SendTab(const Tab& t) {
+    InWin in(t.win);
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"tab")); m.set(L"tab", TabJson(t)); Send(m);
-    if (t.id == g_activeId) UpdateTitle();
+    if (t.id == g_w->activeId) UpdateTitle();
 }
 static void SendOrder() {
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"order"));
-    JVal ids = JVal::A(); for (auto& t : g_tabs) ids.push(JVal::N(t->id));
-    m.set(L"ids", ids); m.set(L"active", JVal::N(g_activeId)); Send(m);
+    JVal ids = JVal::A(); for (Tab* t : TabsIn(g_w)) ids.push(JVal::N(t->id));
+    m.set(L"ids", ids); m.set(L"active", JVal::N(g_w->activeId)); Send(m);
 }
 static void SendWindowState() {
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"window"));
-    m.set(L"maximized", JVal::B(IsZoomed(g_hwnd) != FALSE));
-    m.set(L"fullscreen", JVal::B(g_fullscreen));
+    m.set(L"maximized", JVal::B(IsZoomed(g_w->hwnd) != FALSE));
+    m.set(L"fullscreen", JVal::B(g_w->fullscreen));
     m.set(L"locked", JVal::B(g_kiosk));
     Send(m);
 }
@@ -697,14 +746,14 @@ static void SendSettingsState() {
     JVal pub = g_settings; KidDecorate(pub);
     m.set(L"settings", pub);
     m.set(L"restartNeeded", JVal::B(StartupSignature() != g_runningSig));
-    Send(m);
+    Broadcast(m);
 }
 static void Toast(const std::wstring& text) {
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"toast")); m.set(L"text", JVal::S(text)); Send(m);
 }
 
 static int TopResizeBand() {
-    if (IsZoomed(g_hwnd) || g_fullscreen || g_kiosk) return 0;
+    if (IsZoomed(g_w->hwnd) || g_w->fullscreen || g_kiosk) return 0;
     return std::max(1, (int)lround(4 * Scale()));
 }
 
@@ -712,59 +761,59 @@ static void ApplyBackdrop() {
     std::wstring b = g_settings.str(L"backdrop", L"mica");
     int type = b == L"micaalt" ? 4 : b == L"acrylic" ? 3 : b == L"solid" ? 1 : 2;
     BOOL dark = TRUE;
-    DwmSetWindowAttribute(g_hwnd, 20 , &dark, sizeof(dark));
+    DwmSetWindowAttribute(g_w->hwnd, 20 , &dark, sizeof(dark));
     int corner = 2;
-    DwmSetWindowAttribute(g_hwnd, 33 , &corner, sizeof(corner));
+    DwmSetWindowAttribute(g_w->hwnd, 33 , &corner, sizeof(corner));
     COLORREF none = 0xFFFFFFFE;
-    DwmSetWindowAttribute(g_hwnd, 35 , &none, sizeof(none));
+    DwmSetWindowAttribute(g_w->hwnd, 35 , &none, sizeof(none));
     COLORREF border = RGB(48, 48, 58);
-    DwmSetWindowAttribute(g_hwnd, 34 , &border, sizeof(border));
-    DwmSetWindowAttribute(g_hwnd, 38 , &type, sizeof(type));
+    DwmSetWindowAttribute(g_w->hwnd, 34 , &border, sizeof(border));
+    DwmSetWindowAttribute(g_w->hwnd, 38 , &type, sizeof(type));
     MARGINS m = type == 1 ? MARGINS{0, 0, 0, 0} : MARGINS{-1, -1, -1, -1};
-    DwmExtendFrameIntoClientArea(g_hwnd, &m);
-    InvalidateRect(g_hwnd, nullptr, TRUE);
+    DwmExtendFrameIntoClientArea(g_w->hwnd, &m);
+    InvalidateRect(g_w->hwnd, nullptr, TRUE);
 }
 
 static void Layout() {
-    if (!g_hwnd) return;
-    RECT rc; GetClientRect(g_hwnd, &rc);
-    if (g_fullscreen) {
-        if (g_chromeCtrl) g_chromeCtrl->put_IsVisible(FALSE);
-        if (g_host) SetWindowPos(g_host, HWND_TOP, 0, 0, rc.right, rc.bottom, SWP_NOACTIVATE);
+    if (!g_w->hwnd) return;
+    RECT rc; GetClientRect(g_w->hwnd, &rc);
+    if (g_w->fullscreen) {
+        if (g_w->chromeCtrl) g_w->chromeCtrl->put_IsVisible(FALSE);
+        if (g_w->host) SetWindowPos(g_w->host, HWND_TOP, 0, 0, rc.right, rc.bottom, SWP_NOACTIVATE);
         return;
     }
     RECT cb = rc; cb.top += TopResizeBand();
-    if (g_chromeCtrl) { g_chromeCtrl->put_Bounds(cb); g_chromeCtrl->put_IsVisible(TRUE); }
-    if (g_host) {
+    if (g_w->chromeCtrl) { g_w->chromeCtrl->put_Bounds(cb); g_w->chromeCtrl->put_IsVisible(TRUE); }
+    if (g_w->host) {
         double s = Scale();
-        int x = cb.left + (int)lround(g_view[0] * s), y = cb.top + (int)lround(g_view[1] * s);
-        int w = std::max(0, std::min((int)lround(g_view[2] * s), (int)(rc.right - x)));
-        int h = std::max(0, std::min((int)lround(g_view[3] * s), (int)(rc.bottom - y)));
-        SetWindowPos(g_host, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
-        if (g_vaultWnd)
+        int x = cb.left + (int)lround(g_w->view[0] * s), y = cb.top + (int)lround(g_w->view[1] * s);
+        int w = std::max(0, std::min((int)lround(g_w->view[2] * s), (int)(rc.right - x)));
+        int h = std::max(0, std::min((int)lround(g_w->view[3] * s), (int)(rc.bottom - y)));
+        SetWindowPos(g_w->host, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
+        if (g_vaultWnd && g_vaultWin == g_w)
             SetWindowPos(g_vaultWnd, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | (g_vaultShown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     }
 }
 
 static void SetFullscreen(bool on) {
-    if (on == g_fullscreen) return;
+    if (on == g_w->fullscreen) return;
     if (on) HideVault();
     if (on) {
-        g_prevPlacement.length = sizeof(g_prevPlacement);
-        GetWindowPlacement(g_hwnd, &g_prevPlacement);
-        g_prevStyle = GetWindowLongW(g_hwnd, GWL_STYLE);
+        g_w->prevPlacement.length = sizeof(g_w->prevPlacement);
+        GetWindowPlacement(g_w->hwnd, &g_w->prevPlacement);
+        g_w->prevStyle = GetWindowLongW(g_w->hwnd, GWL_STYLE);
         MONITORINFO mi{sizeof(mi)};
-        GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &mi);
-        g_fullscreen = true;
-        SetWindowLongW(g_hwnd, GWL_STYLE, g_prevStyle & ~(WS_CAPTION | WS_THICKFRAME));
-        SetWindowPos(g_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+        GetMonitorInfoW(MonitorFromWindow(g_w->hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+        g_w->fullscreen = true;
+        SetWindowLongW(g_w->hwnd, GWL_STYLE, g_w->prevStyle & ~(WS_CAPTION | WS_THICKFRAME));
+        SetWindowPos(g_w->hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
                      mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
                      SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     } else {
-        g_fullscreen = false;
-        SetWindowLongW(g_hwnd, GWL_STYLE, g_prevStyle);
-        SetWindowPlacement(g_hwnd, &g_prevPlacement);
-        SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        g_w->fullscreen = false;
+        SetWindowLongW(g_w->hwnd, GWL_STYLE, g_w->prevStyle);
+        SetWindowPlacement(g_w->hwnd, &g_w->prevPlacement);
+        SetWindowPos(g_w->hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     }
     Layout();
     SendWindowState();
@@ -777,14 +826,16 @@ static void SetMemoryLow(Tab* t, bool low) {
         w19->put_MemoryUsageTargetLevel(low ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
 }
 
+static bool CanFocus() { return GetActiveWindow() == g_w->hwnd; }
 static void FocusAddressBar() {
-    if (!g_chromeCtrl) return;
-    g_chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+    if (!g_w->chromeCtrl) return;
+    if (CanFocus()) g_w->chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"focusAddress")); Send(m);
 }
 static void FocusContent() {
-    if (g_settingsPage && g_chromeCtrl) { g_chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return; }
-    if (g_vaultShown && g_vaultCtrl) { g_vaultCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return; }
+    if (!CanFocus()) return;
+    if (g_w->settingsPage && g_w->chromeCtrl) { g_w->chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return; }
+    if (g_vaultShown && g_vaultWin == g_w && g_vaultCtrl) { g_vaultCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return; }
     Tab* t = Active();
     if (t && t->ctrl) t->ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 }
@@ -817,6 +868,12 @@ static void WdsiFill(Tab* t);
 static void CloseTab(int id);
 static void Activate(int id);
 static void Restart();
+static int StripIndex(int id);
+static void OpenNewWindow();
+static void TearOff(int id, const POINT* at);
+static void DragHint(int id, bool out);
+static void DropTab(int id, POINT at);
+static void CreateChrome(Win* w);
 
 static std::wstring HostOf(const std::wstring& url) {
     size_t p = url.find(L"://");
@@ -1026,6 +1083,7 @@ static void ConfigureContent(Tab* t) {
     if (!(TestBare() & 16)) t->wv->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT);
     t->wv->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* a) {
+            InWin in(WinOfTab(id));
             ComPtr<ICoreWebView2WebResourceRequest> req; LPWSTR u = nullptr;
             if (SUCCEEDED(a->get_Request(&req))) req->get_Uri(&u);
             std::wstring uri = Take(u);
@@ -1041,6 +1099,7 @@ static void ConfigureContent(Tab* t) {
     HookDownloads(t);
     t->wv->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) {
+            InWin in(WinOfTab(id));
             LPWSTR src; a->get_Source(&src);
             std::wstring url = Take(src);
             if (!StartsWith(Lower(url), L"https://") || StartsWith(url, kOrigin)) return S_OK;
@@ -1056,6 +1115,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_DocumentTitleChanged(Callback<ICoreWebView2DocumentTitleChangedEventHandler>(
         [id](ICoreWebView2* w, IUnknown*) {
+            InWin in(WinOfTab(id));
             if (Tab* t = FindTab(id)) {
                 LPWSTR v; w->get_DocumentTitle(&v); std::wstring title = Take(v);
                 if (!t->pauseToken.empty() && title == t->pauseToken) { RunLater([id] { PauseGo(id); }); return S_OK; }
@@ -1066,6 +1126,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_SourceChanged(Callback<ICoreWebView2SourceChangedEventHandler>(
         [id](ICoreWebView2* w, ICoreWebView2SourceChangedEventArgs*) {
+            InWin in(WinOfTab(id));
             if (Tab* t = FindTab(id)) {
                 LPWSTR v; w->get_Source(&v); t->url = Take(v);
                 if (!t->ghost) NoteOrigin(t->url);
@@ -1085,6 +1146,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
         [id](ICoreWebView2* w, ICoreWebView2NavigationStartingEventArgs* a) {
+            InWin in(WinOfTab(id));
             LPWSTR v; a->get_Uri(&v); std::wstring uri = Take(v);
             if (StartsWith(uri, kSearchUrl)) {
                 a->put_Cancel(TRUE);
@@ -1155,6 +1217,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_ContentLoading(Callback<ICoreWebView2ContentLoadingEventHandler>(
         [id](ICoreWebView2* w, ICoreWebView2ContentLoadingEventArgs*) {
+            InWin in(WinOfTab(id));
             Tab* t = FindTab(id); if (!t) return S_OK;
             LPWSTR v; w->get_Source(&v); std::wstring u = Take(v);
             ComPtr<ICoreWebView2Controller2> c2;
@@ -1167,6 +1230,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) {
+            InWin in(WinOfTab(id));
             Mark("tab navigation completed");
             Tab* t = FindTab(id);
             if (!t) return S_OK;
@@ -1196,6 +1260,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_HistoryChanged(Callback<ICoreWebView2HistoryChangedEventHandler>(
         [id](ICoreWebView2* w, IUnknown*) {
+            InWin in(WinOfTab(id));
             if (Tab* t = FindTab(id)) {
                 BOOL b = FALSE, f = FALSE; w->get_CanGoBack(&b); w->get_CanGoForward(&f);
                 t->canBack = b; t->canFwd = f; SendTab(*t);
@@ -1204,16 +1269,17 @@ static void ConfigureContent(Tab* t) {
         }).Get(), &tok);
 
     t->wv->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
-        [id](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) { return OnPermissionRequested(id, a); }).Get(), &tok);
+        [id](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) { InWin in(WinOfTab(id)); return OnPermissionRequested(id, a); }).Get(), &tok);
 
     t->wv->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
         [id](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* a) {
+            InWin in(WinOfTab(id));
             if (BlockPopup(id, a)) return S_OK;
             ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args = a;
             ComPtr<ICoreWebView2Deferral> deferral;
             a->GetDeferral(&deferral);
             a->put_Handled(TRUE);
-            int idx = IndexOf(id);
+            int idx = StripIndex(id);
             Tab* from = FindTab(id);
             BOOL user = FALSE; a->get_IsUserInitiated(&user);
             bool background = user && (GetKeyState(VK_CONTROL) & 0x8000);
@@ -1233,6 +1299,7 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_WindowCloseRequested(Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
         [id](ICoreWebView2*, IUnknown*) {
+            InWin in(WinOfTab(id));
             if (Tab* t = FindTab(id)) {
                 Tab* opener = FindTab(t->openerId);
                 if (opener && IsAuthUrl(t->prevUrl)) opener->idpSite = SiteOf(HostOf(t->prevUrl));
@@ -1247,16 +1314,18 @@ static void ConfigureContent(Tab* t) {
 
     t->wv->add_ContainsFullScreenElementChanged(Callback<ICoreWebView2ContainsFullScreenElementChangedEventHandler>(
         [id](ICoreWebView2* w, IUnknown*) {
+            InWin in(WinOfTab(id));
             BOOL fs = FALSE; w->get_ContainsFullScreenElement(&fs);
-            if (id == g_activeId) {
-                g_htmlFullscreen = fs != FALSE;
-                SetFullscreen(g_htmlFullscreen || g_f11);
+            if (id == g_w->activeId) {
+                g_w->htmlFullscreen = fs != FALSE;
+                SetFullscreen(g_w->htmlFullscreen || g_w->f11);
             }
             return S_OK;
         }).Get(), &tok);
 
     t->wv->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
         [id](ICoreWebView2* w, ICoreWebView2ProcessFailedEventArgs* a) {
+            InWin in(WinOfTab(id));
             COREWEBVIEW2_PROCESS_FAILED_KIND k; a->get_ProcessFailedKind(&k);
             if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) RunLater([] { Restart(); });
             else if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) RunLater([id] { if (Tab* t = FindTab(id)) if (t->wv) t->wv->Reload(); });
@@ -1266,6 +1335,7 @@ static void ConfigureContent(Tab* t) {
     ComPtr<ICoreWebView2_8> w8;
     if (SUCCEEDED(t->wv.As(&w8))) {
         auto audioChanged = [id](ICoreWebView2* w, IUnknown*) {
+            InWin in(WinOfTab(id));
             Tab* t = FindTab(id); ComPtr<ICoreWebView2_8> x;
             if (t && SUCCEEDED(w->QueryInterface(IID_PPV_ARGS(&x)))) {
                 BOOL p = FALSE, m = FALSE; x->get_IsDocumentPlayingAudio(&p); x->get_IsMuted(&m);
@@ -1281,12 +1351,14 @@ static void ConfigureContent(Tab* t) {
     if (SUCCEEDED(t->wv.As(&w15))) {
         w15->add_FaviconChanged(Callback<ICoreWebView2FaviconChangedEventHandler>(
             [id](ICoreWebView2* w, IUnknown*) {
+                InWin in(WinOfTab(id));
                 ComPtr<ICoreWebView2_15> x;
                 if (FAILED(w->QueryInterface(IID_PPV_ARGS(&x)))) return S_OK;
                 LPWSTR fu; x->get_FaviconUri(&fu);
                 if (Take(fu).empty()) { if (Tab* t = FindTab(id)) { t->favicon.clear(); SendTab(*t); } return S_OK; }
                 x->GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, Callback<ICoreWebView2GetFaviconCompletedHandler>(
                     [id](HRESULT hr, IStream* st) {
+                        InWin in(WinOfTab(id));
                         if (Tab* t = FindTab(id)) { t->favicon = (SUCCEEDED(hr) && st) ? StreamToDataUrl(st) : L""; SendTab(*t); }
                         return S_OK;
                     }).Get());
@@ -1295,9 +1367,9 @@ static void ConfigureContent(Tab* t) {
     }
 
     t->ctrl->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
-        [](ICoreWebView2Controller* c, ICoreWebView2AcceleratorKeyPressedEventArgs* a) { return OnAccelerator(c, a, false); }).Get(), &tok);
+        [id](ICoreWebView2Controller* c, ICoreWebView2AcceleratorKeyPressedEventArgs* a) { InWin in(WinOfTab(id)); return OnAccelerator(c, a, false); }).Get(), &tok);
     t->ctrl->add_GotFocus(Callback<ICoreWebView2FocusChangedEventHandler>(
-        [](ICoreWebView2Controller*, IUnknown*) { g_focusChrome = false; return S_OK; }).Get(), &tok);
+        [id](ICoreWebView2Controller*, IUnknown*) { if (Win* w = WinOfTab(id)) w->focusChrome = false; return S_OK; }).Get(), &tok);
 }
 
 #include "identity.inc"
@@ -1305,10 +1377,12 @@ static void ConfigureContent(Tab* t) {
 static void CreateWebView(Tab* t) {
     ComPtr<ICoreWebView2Environment> env = t->tor ? g_ghostEnv : g_env;
     if (!env || t->creating || t->ctrl) return;
+    InWin in(t->win);
     t->creating = true;
     const int id = t->id;
     auto done = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
         [id](HRESULT hr, ICoreWebView2Controller* c) -> HRESULT {
+            InWin in(WinOfTab(id));
             Tab* t = FindTab(id);
             auto opener = (t && t->pendingUrl == L"\x01opener") ? TakeOpener(id) : nullptr;
             if (!t || FAILED(hr) || !c) {
@@ -1323,6 +1397,7 @@ static void CreateWebView(Tab* t) {
             t->ctrl = c;
             c->get_CoreWebView2(&t->wv);
             c->add_ZoomFactorChanged(Callback<ICoreWebView2ZoomFactorChangedEventHandler>([id](ICoreWebView2Controller* cc, IUnknown*) {
+                InWin in(WinOfTab(id));
                 double z = 1; cc->get_ZoomFactor(&z);
                 if (Tab* x = FindTab(id)) if (std::abs(x->zoom - z) > 0.001) { x->zoom = z; SendTab(*x); }
                 return S_OK;
@@ -1331,8 +1406,9 @@ static void CreateWebView(Tab* t) {
             if (SUCCEEDED(t->ctrl.As(&c2))) c2->put_DefaultBackgroundColor({255, 17, 17, 22});
             ConfigureContent(t);
             if (t->ghost) ApplyGhostProfiles();
-            const bool active = t->id == g_activeId;
-            RECT rc; GetClientRect(g_host, &rc);
+            const bool active = t->id == g_w->activeId;
+            c->put_ParentWindow(g_w->host);
+            RECT rc; GetClientRect(g_w->host, &rc);
             c->put_Bounds(rc);
             c->put_IsVisible(active);
             if (!active) SetMemoryLow(t, true);
@@ -1341,6 +1417,7 @@ static void CreateWebView(Tab* t) {
             ApplyWellZoom(t);
             Mark("tab configured");
             ApplyIdentity(t, [id, opener]() {
+                InWin in(WinOfTab(id));
                 Mark("tab identity set, navigating");
                 Tab* t = FindTab(id);
                 if (!t || !t->wv) { if (opener) opener(nullptr); return; }
@@ -1356,25 +1433,38 @@ static void CreateWebView(Tab* t) {
             });
             SendTab(*t);
             if (active) {
-                SetWindowPos(g_host, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                SetWindowPos(g_w->host, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 JVal j = TabJson(*t);
                 if (j.boolean(L"newtab")) FocusAddressBar(); else FocusContent();
             }
             return S_OK;
         });
-    if (!t->ghost) { env->CreateCoreWebView2Controller(g_host, done.Get()); return; }
+    if (!t->ghost) { env->CreateCoreWebView2Controller(g_w->host, done.Get()); return; }
     ComPtr<ICoreWebView2Environment10> e10; ComPtr<ICoreWebView2ControllerOptions> o;
     if (SUCCEEDED(env.As(&e10)) && SUCCEEDED(e10->CreateCoreWebView2ControllerOptions(&o))) {
         o->put_ProfileName(L"Ghost");
         o->put_IsInPrivateModeEnabled(TRUE);
-        if (SUCCEEDED(e10->CreateCoreWebView2ControllerWithOptions(g_host, o.Get(), done.Get()))) return;
+        if (SUCCEEDED(e10->CreateCoreWebView2ControllerWithOptions(g_w->host, o.Get(), done.Get()))) return;
     }
     done->Invoke(E_NOTIMPL, nullptr);
+}
+
+static size_t SlotFor(const Win* w, int index) {
+    auto in = TabsIn(w);
+    if (index >= 0 && index < (int)in.size()) return (size_t)IndexOf(in[index]->id);
+    return g_tabs.size();
+}
+static int StripIndex(int id) {
+    Win* w = WinOfTab(id);
+    auto in = TabsIn(w);
+    for (size_t i = 0; i < in.size(); ++i) if (in[i]->id == id) return (int)i;
+    return -1;
 }
 
 static int CreateTab(const std::wstring& url, bool activate, int index, bool lazy, const std::wstring& title, bool ghost) {
     auto t = std::make_unique<Tab>();
     t->id = g_nextId++;
+    t->win = g_w;
     t->ghost = ghost && !KidMode();
     if (t->ghost) { GhostOpened(); t->tor = GhostTorSession(); }
     t->pendingUrl = url;
@@ -1382,8 +1472,7 @@ static int CreateTab(const std::wstring& url, bool activate, int index, bool laz
     t->lastActive = GetTickCount64();
     int id = t->id;
     Tab* raw = t.get();
-    if (index < 0 || index > (int)g_tabs.size()) g_tabs.push_back(std::move(t));
-    else g_tabs.insert(g_tabs.begin() + index, std::move(t));
+    g_tabs.insert(g_tabs.begin() + SlotFor(g_w, index), std::move(t));
     SendTab(*raw);
     SendOrder();
     if (!lazy) CreateWebView(raw);
@@ -1394,19 +1483,20 @@ static int CreateTab(const std::wstring& url, bool activate, int index, bool laz
 static void Activate(int id) {
     Tab* t = FindTab(id);
     if (!t) return;
+    InWin in(t->win);
     HideVault();
     Tab* prev = Active();
     if (prev && prev != t) {
         prev->lastActive = GetTickCount64();
         if (prev->ctrl) { prev->ctrl->put_IsVisible(FALSE); SetMemoryLow(prev, true); }
-        if (g_htmlFullscreen) { g_htmlFullscreen = false; SetFullscreen(g_f11); }
+        if (g_w->htmlFullscreen) { g_w->htmlFullscreen = false; SetFullscreen(g_w->f11); }
     }
-    g_activeId = id;
+    g_w->activeId = id;
     t->lastActive = GetTickCount64();
     if (!t->ctrl) {
         CreateWebView(t);
     } else {
-        RECT rc; GetClientRect(g_host, &rc);
+        RECT rc; GetClientRect(g_w->host, &rc);
         t->ctrl->put_Bounds(rc);
         t->ctrl->put_IsVisible(TRUE);
         SetMemoryLow(t, false);
@@ -1420,52 +1510,84 @@ static void Activate(int id) {
     UpdateTitle();
 }
 
+static void TabLeft(int id, int pos) {
+    JVal m = JVal::O(); m.set(L"type", JVal::S(L"closed")); m.set(L"id", JVal::N(id)); Send(m);
+    if (g_w->closingTabs) return;
+    auto left = TabsIn(g_w);
+    if (left.empty()) {
+        if (g_kiosk) CreateTab(L"", true, -1, false);
+        else PostMessageW(g_w->hwnd, WM_CLOSE, 0, 0);
+        return;
+    }
+    if (id == g_w->activeId) {
+        g_w->activeId = 0;
+        Activate(left[std::min(pos, (int)left.size() - 1)]->id);
+    }
+    SendOrder();
+}
+
 static void CloseTab(int id) {
     int idx = IndexOf(id);
     if (idx < 0) return;
+    Tab* t = g_tabs[idx].get();
+    InWin in(t->win);
+    const int pos = StripIndex(id);
     DropPermRequests(id);
     DropDownloads(id);
     KidForgetTab(id);
-    Tab* t = g_tabs[idx].get();
     std::wstring url = t->url.empty() ? t->pendingUrl : t->url;
     const bool ghost = t->ghost;
     if (!ghost && !url.empty() && !StartsWith(url, kOrigin) && url[0] != L'\x01') {
         g_closedStack.push_back(url);
         if (g_closedStack.size() > 25) g_closedStack.erase(g_closedStack.begin());
     }
-    if (id == g_activeId && g_htmlFullscreen) { g_htmlFullscreen = false; SetFullscreen(g_f11); }
+    if (id == g_w->activeId && g_w->htmlFullscreen) { g_w->htmlFullscreen = false; SetFullscreen(g_w->f11); }
     if (t->ctrl) t->ctrl->Close();
     if (auto o = TakeOpener(id)) o(nullptr);
     g_tabs.erase(g_tabs.begin() + idx);
     if (ghost && !GhostTabs()) { GhostClosed(); SendSettingsState(); }
-    JVal m = JVal::O(); m.set(L"type", JVal::S(L"closed")); m.set(L"id", JVal::N(id)); Send(m);
-    if (g_tabs.empty()) {
-        if (g_kiosk) CreateTab(L"", true, -1, false);
-        else PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
-        return;
-    }
-    if (id == g_activeId) {
-        g_activeId = 0;
-        Activate(g_tabs[std::min(idx, (int)g_tabs.size() - 1)]->id);
-    }
-    SendOrder();
+    TabLeft(id, pos);
 }
 
 static void MoveTab(int id, int index) {
     int from = IndexOf(id);
     if (from < 0) return;
-    index = std::max(0, std::min(index, (int)g_tabs.size() - 1));
+    Win* w = g_tabs[from]->win;
+    InWin in(w);
+    index = std::max(0, std::min(index, (int)TabsIn(w).size() - 1));
     auto t = std::move(g_tabs[from]);
     g_tabs.erase(g_tabs.begin() + from);
-    g_tabs.insert(g_tabs.begin() + index, std::move(t));
+    g_tabs.insert(g_tabs.begin() + SlotFor(w, index), std::move(t));
     SendOrder();
 }
 
+static void MoveTabToWindow(int id, Win* dest, int index) {
+    int from = IndexOf(id);
+    if (from < 0 || !Alive(dest) || g_tabs[from]->win == dest) return;
+    Tab* t = g_tabs[from].get();
+    Win* src = t->win;
+    const int pos = StripIndex(id);
+    {
+        InWin in(src);
+        if (id == g_w->activeId && g_w->htmlFullscreen) { g_w->htmlFullscreen = false; SetFullscreen(g_w->f11); }
+    }
+    if (t->ctrl) { t->ctrl->put_IsVisible(FALSE); t->ctrl->put_ParentWindow(dest->host); }
+    auto own = std::move(g_tabs[from]);
+    g_tabs.erase(g_tabs.begin() + from);
+    t->win = dest;
+    g_tabs.insert(g_tabs.begin() + SlotFor(dest, index), std::move(own));
+    { InWin in(src); TabLeft(id, pos); }
+    InWin in(dest);
+    SendTab(*t);
+    SendOrder();
+    Activate(id);
+}
+
 static void CycleTab(int dir) {
-    int i = IndexOf(g_activeId);
-    if (i < 0 || g_tabs.empty()) return;
-    int n = (int)g_tabs.size();
-    Activate(g_tabs[((i + dir) % n + n) % n]->id);
+    auto in = TabsIn(g_w);
+    int n = (int)in.size(), i = StripIndex(g_w->activeId);
+    if (i < 0 || !n) return;
+    Activate(in[((i + dir) % n + n) % n]->id);
 }
 
 static void NavigateActive(const std::wstring& text) {
@@ -1479,7 +1601,7 @@ static void NavigateActive(const std::wstring& text) {
 
 static ComPtr<ICoreWebView2Profile> Profile() {
     ComPtr<ICoreWebView2_13> w13; ComPtr<ICoreWebView2Profile> p;
-    if (g_chrome && SUCCEEDED(g_chrome.As(&w13))) w13->get_Profile(&p);
+    if (auto c = AnyChrome(); c && SUCCEEDED(c.As(&w13))) w13->get_Profile(&p);
     return p;
 }
 
@@ -1545,7 +1667,7 @@ static void PickDownloadFolder() {
     DWORD opts = 0; dlg->GetOptions(&opts);
     dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
     dlg->SetTitle(L"Choose download folder");
-    if (FAILED(dlg->Show(g_hwnd))) return;
+    if (FAILED(dlg->Show(g_w->hwnd))) return;
     ComPtr<IShellItem> item; LPWSTR path = nullptr;
     if (SUCCEEDED(dlg->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
         g_settings.set(L"downloadFolder", JVal::S(Take(path)));
@@ -1553,11 +1675,10 @@ static void PickDownloadFolder() {
     }
 }
 
-static void SaveSession() {
-    JVal s = JVal::O(), tabs = JVal::A();
+static JVal WindowSession(Win* w) {
+    JVal e = JVal::O(), tabs = JVal::A();
     int active = 0;
-    for (size_t i = 0; i < g_tabs.size(); ++i) {
-        Tab* t = g_tabs[i].get();
+    for (Tab* t : TabsIn(w)) {
         if (t->ghost) continue;
         std::wstring u = t->url.empty() ? t->pendingUrl : t->url;
         if (!u.empty() && u[0] == L'\x01') u.clear();
@@ -1568,42 +1689,71 @@ static void SaveSession() {
             u = t->wellShown ? t->wellReturn : L"";
             title.clear();
         }
-        JVal e = JVal::O(); e.set(L"url", JVal::S(u)); e.set(L"title", JVal::S(title));
-        if (t->id == g_activeId) active = (int)tabs.a.size();
-        tabs.push(e);
+        JVal x = JVal::O(); x.set(L"url", JVal::S(u)); x.set(L"title", JVal::S(title));
+        if (t->id == w->activeId) active = (int)tabs.a.size();
+        tabs.push(x);
     }
-    s.set(L"tabs", tabs); s.set(L"active", JVal::N(active));
+    e.set(L"tabs", tabs); e.set(L"active", JVal::N(active));
+    WINDOWPLACEMENT wp{sizeof(wp)};
+    if (w->fullscreen) wp = w->prevPlacement; else GetWindowPlacement(w->hwnd, &wp);
+    JVal p = JVal::O();
+    p.set(L"l", JVal::N(wp.rcNormalPosition.left)); p.set(L"t", JVal::N(wp.rcNormalPosition.top));
+    p.set(L"r", JVal::N(wp.rcNormalPosition.right)); p.set(L"b", JVal::N(wp.rcNormalPosition.bottom));
+    p.set(L"max", JVal::B(wp.showCmd == SW_SHOWMAXIMIZED || (wp.flags & WPF_RESTORETOMAXIMIZED)));
+    e.set(L"window", p);
+    return e;
+}
+
+static void SaveSession() {
+    JVal s = JVal::O(), more = JVal::A();
+    bool first = true;
+    for (auto& w : g_wins) {
+        if (!w->hwnd) continue;
+        JVal e = WindowSession(w.get());
+        if (first) { for (auto& kv : e.o) s.set(kv.first, kv.second); first = false; }
+        else if (!e.get(L"tabs")->a.empty()) more.push(e);
+    }
+    if (!more.a.empty()) s.set(L"windows", more);
     JVal origins = JVal::A(); for (auto& o : g_origins) origins.push(JVal::S(o));
     s.set(L"origins", origins);
-    WINDOWPLACEMENT wp{sizeof(wp)};
-    if (g_fullscreen) wp = g_prevPlacement; else GetWindowPlacement(g_hwnd, &wp);
-    JVal w = JVal::O();
-    w.set(L"l", JVal::N(wp.rcNormalPosition.left)); w.set(L"t", JVal::N(wp.rcNormalPosition.top));
-    w.set(L"r", JVal::N(wp.rcNormalPosition.right)); w.set(L"b", JVal::N(wp.rcNormalPosition.bottom));
-    w.set(L"max", JVal::B(wp.showCmd == SW_SHOWMAXIMIZED || (wp.flags & WPF_RESTORETOMAXIMIZED)));
-    s.set(L"window", w);
     WriteAll(g_dataDir + (KidMode() ? L"\\kidsession.json" : L"\\session.json"), ToUtf8(s.dump()));
 }
 
+static void RestoreTabs(const JVal& e, bool activate) {
+    const JVal* tabs = e.get(L"tabs");
+    if (!tabs || tabs->t != JVal::Arr) return;
+    int active = std::max(0, std::min((int)e.num(L"active", 0), (int)tabs->a.size() - 1));
+    int activeId = 0;
+    for (size_t i = 0; i < tabs->a.size(); ++i) {
+        int id = CreateTab(tabs->a[i].str(L"url"), false, -1, true, tabs->a[i].str(L"title"));
+        if ((int)i == active) activeId = id;
+    }
+    if (activate && activeId) Activate(activeId);
+}
+
+static Win* NewWindow(const RECT* where, bool maximized);
+static bool SavedRect(const JVal* w, RECT& r);
 static void OpenStartupTabs() {
     bool restore = g_settings.str(L"startup") == L"restore" || KidMode() || g_restarted;
-    const JVal* tabs = g_session.get(L"tabs");
-    if (restore && tabs && tabs->t == JVal::Arr && !tabs->a.empty() && g_startUrls.empty()) {
-        int active = (int)g_session.num(L"active", 0);
-        active = std::max(0, std::min(active, (int)tabs->a.size() - 1));
-        int activeId = 0;
-        for (size_t i = 0; i < tabs->a.size(); ++i) {
-            int id = CreateTab(tabs->a[i].str(L"url"), false, -1, true, tabs->a[i].str(L"title"));
-            if ((int)i == active) activeId = id;
-        }
-        Activate(activeId);
-    } else if (restore && tabs && tabs->t == JVal::Arr && !tabs->a.empty()) {
-        for (auto& e : tabs->a) CreateTab(e.str(L"url"), false, -1, true, e.str(L"title"));
+    if (restore) {
+        RestoreTabs(g_session, g_startUrls.empty());
+        const JVal* more = g_session.get(L"windows");
+        if (more && more->t == JVal::Arr && !KidMode())
+            for (auto& e : more->a) {
+                const JVal* tabs = e.get(L"tabs");
+                if (!tabs || tabs->t != JVal::Arr || tabs->a.empty()) continue;
+                RECT r; bool placed = SavedRect(e.get(L"window"), r);
+                const JVal* p = e.get(L"window");
+                Win* w = NewWindow(placed ? &r : nullptr, p && p->boolean(L"max"));
+                InWin in(w);
+                RestoreTabs(e, true);
+            }
     }
     for (auto& u : g_startUrls) CreateTab(ResolveInput(u), true, -1, false);
     g_startUrls.clear();
-    if (g_tabs.empty()) CreateTab(L"", true, -1, false);
-    else if (!g_activeId) Activate(g_tabs.back()->id);
+    auto mine = TabsIn(g_w);
+    if (mine.empty()) CreateTab(L"", true, -1, false);
+    else if (!g_w->activeId) Activate(mine.back()->id);
     ApplyAwake();
 }
 
@@ -1695,14 +1845,16 @@ static void OpenDownloads() {
 
 static void TabMenu(int id) {
     Tab* t = FindTab(id); if (!t) return;
-    int idx = IndexOf(id), n = (int)g_tabs.size();
-    enum { NEWTAB = 1, RELOAD, DUP, MUTE, CLOSE, OTHERS, RIGHT, REOPEN };
+    InWin in(t->win);
+    int idx = StripIndex(id), n = (int)TabsIn(g_w).size();
+    enum { NEWTAB = 1, RELOAD, DUP, MUTE, NEWWIN, CLOSE, OTHERS, RIGHT, REOPEN };
     HMENU m = CreatePopupMenu();
     AppendMenuW(m, MF_STRING, NEWTAB, L"New tab to the right");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, RELOAD, L"Reload");
     AppendMenuW(m, MF_STRING | (t->url.empty() || StartsWith(t->url, kNewTabUrl) ? MF_GRAYED : 0), DUP, L"Duplicate");
     AppendMenuW(m, MF_STRING, MUTE, t->muted ? L"Unmute tab" : L"Mute tab");
+    if (!KidMode()) AppendMenuW(m, MF_STRING | (n > 1 ? 0 : MF_GRAYED), NEWWIN, L"Move to new window");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, CLOSE, L"Close tab	Ctrl+W");
     AppendMenuW(m, MF_STRING | (n > 1 ? 0 : MF_GRAYED), OTHERS, L"Close other tabs");
@@ -1710,24 +1862,25 @@ static void TabMenu(int id) {
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | (g_closedStack.empty() ? MF_GRAYED : 0), REOPEN, L"Reopen closed tab	Ctrl+Shift+T");
     POINT p; GetCursorPos(&p);
-    SetForegroundWindow(g_hwnd);
-    int cmd = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, p.x, p.y, g_hwnd, nullptr);
-    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    SetForegroundWindow(g_w->hwnd);
+    int cmd = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, p.x, p.y, g_w->hwnd, nullptr);
+    PostMessageW(g_w->hwnd, WM_NULL, 0, 0);
     DestroyMenu(m);
     t = FindTab(id); if (!t) return;
     std::vector<int> close;
     switch (cmd) {
-    case NEWTAB: CreateTab(L"", true, IndexOf(id) + 1, false); break;
+    case NEWTAB: CreateTab(L"", true, StripIndex(id) + 1, false); break;
     case RELOAD: if (t->wv) t->wv->Reload(); break;
-    case DUP: CreateTab(t->url, true, IndexOf(id) + 1, false, L"", t->ghost); break;
+    case DUP: CreateTab(t->url, true, StripIndex(id) + 1, false, L"", t->ghost); break;
     case MUTE: {
         ComPtr<ICoreWebView2_8> w8; t->muted = !t->muted;
         if (t->wv && SUCCEEDED(t->wv.As(&w8))) w8->put_IsMuted(t->muted);
         SendTab(*t); break;
     }
+    case NEWWIN: TearOff(id, nullptr); break;
     case CLOSE: CloseTab(id); break;
-    case OTHERS: for (auto& x : g_tabs) if (x->id != id) close.push_back(x->id); break;
-    case RIGHT: for (int i = IndexOf(id) + 1; i < (int)g_tabs.size(); ++i) close.push_back(g_tabs[i]->id); break;
+    case OTHERS: for (Tab* x : TabsIn(g_w)) if (x->id != id) close.push_back(x->id); break;
+    case RIGHT: { auto in = TabsIn(g_w); for (int i = StripIndex(id) + 1; i < (int)in.size(); ++i) close.push_back(in[i]->id); break; }
     case REOPEN: ReopenClosed(); break;
     }
     if (!close.empty()) { Activate(id); for (int x : close) CloseTab(x); }
@@ -1747,7 +1900,7 @@ static bool StartFind(bool check) {
     ComPtr<ICoreWebView2_28> w28; ComPtr<ICoreWebView2Find> find;
     ComPtr<ICoreWebView2Environment15> e15; ComPtr<ICoreWebView2FindOptions> opt;
     if (!t || !t->wv || FAILED(t->wv.As(&w28)) || FAILED(w28->get_Find(&find)) ||
-        FAILED(EnvOf(g_activeId).As(&e15)) || FAILED(e15->CreateFindOptions(&opt))) return false;
+        FAILED(EnvOf(g_w->activeId).As(&e15)) || FAILED(e15->CreateFindOptions(&opt))) return false;
     if (check) return true;
     opt->put_FindTerm(L"");
     find->Start(opt.Get(), Callback<ICoreWebView2FindStartCompletedHandler>([](HRESULT) { return S_OK; }).Get());
@@ -1766,13 +1919,14 @@ static Action Shortcut(UINT key, bool ctrl, bool shift, bool alt, bool repeat, b
         case 'N':
             if (repeat) return noop;
             if (shift) return [] { OpenGhostTab(L""); };
-            return [] { CreateTab(L"", true, -1, false); };
+            if (KidMode()) return [] { CreateTab(L"", true, -1, false); };
+            return [] { OpenNewWindow(); };
         case 'H':
             if (repeat || shift || KidMode()) return noop;
             return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"openHistory")); Send(m); };
         case 'W': case VK_F4:
             if (repeat) return noop;
-            if (g_settingsPage) return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"closeSettingsTab")); Send(m); };
+            if (g_w->settingsPage) return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"closeSettingsTab")); Send(m); };
             return [] { if (Tab* t = Active()) CloseTab(t->id); };
         case VK_TAB: return [shift] { CycleTab(shift ? -1 : 1); };
         case VK_NEXT: return [] { CycleTab(1); };
@@ -1781,25 +1935,26 @@ static Action Shortcut(UINT key, bool ctrl, bool shift, bool alt, bool repeat, b
         case 'D': if (repeat || shift) return noop; return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"bookmarkToggle")); Send(m); };
         case VK_OEM_COMMA: return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"toggleSettings")); Send(m); };
         case 'F':
-            if (g_settingsPage) return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"findSetting")); Send(m); };
+            if (g_w->settingsPage) return [] { JVal m = JVal::O(); m.set(L"type", JVal::S(L"findSetting")); Send(m); };
             if (StartFind(true)) return [] { StartFind(false); }; return nullptr;
         case 'J': if (repeat || shift || KidMode()) return noop; return [] { OpenDownloads(); };
         case 'R': if (fromChrome) return [activeWv] { if (auto w = activeWv()) w->Reload(); }; return nullptr;
         }
         if (key >= '1' && key <= '9') {
             return [key] {
-                if (g_tabs.empty()) return;
-                int i = key == '9' ? (int)g_tabs.size() - 1 : (int)(key - '1');
-                if (i < (int)g_tabs.size()) Activate(g_tabs[i]->id);
+                auto in = TabsIn(g_w);
+                if (in.empty()) return;
+                int i = key == '9' ? (int)in.size() - 1 : (int)(key - '1');
+                if (i < (int)in.size()) Activate(in[i]->id);
             };
         }
     }
     if ((alt && !ctrl && key == 'D') || (!ctrl && !alt && key == VK_F6)) return [] { FocusAddressBar(); };
-    if (!ctrl && !alt && !shift && key == VK_ESCAPE && !fromChrome && g_drawerOpen)
-        return [] { g_drawerOpen = false; JVal m = JVal::O(); m.set(L"type", JVal::S(L"closeDrawer")); Send(m); };
+    if (!ctrl && !alt && !shift && key == VK_ESCAPE && !fromChrome && g_w->drawerOpen)
+        return [] { g_w->drawerOpen = false; JVal m = JVal::O(); m.set(L"type", JVal::S(L"closeDrawer")); Send(m); };
     if (!ctrl && !alt && key == VK_F11) {
         if (repeat) return noop;
-        return [] { g_f11 = !g_fullscreen; SetFullscreen(g_f11); };
+        return [] { g_w->f11 = !g_w->fullscreen; SetFullscreen(g_w->f11); };
     }
     if (fromChrome) {
         if (key == VK_F5) return [activeWv] { if (auto w = activeWv()) w->Reload(); };
@@ -1839,7 +1994,7 @@ static void OnUiMessage(const JVal& m) {
     Tab* t = Active();
     if (type == L"ready") {
         Mark("shell ready");
-        g_uiReady = true;
+        g_w->uiReady = true;
         FamilyStart();
         JVal init = JVal::O();
         init.set(L"type", JVal::S(L"init"));
@@ -1852,19 +2007,25 @@ static void OnUiMessage(const JVal& m) {
         init.set(L"args", JVal::S(g_runningArgs));
         Send(init);
         BroadcastVaultState();
-        for (auto& tab : g_tabs) SendTab(*tab);
+        for (Tab* tab : TabsIn(g_w)) SendTab(*tab);
         SendOrder();
         SendWindowState();
-        if (!g_shown) SetTimer(g_hwnd, TIMER_SHOW, 1, nullptr);
+        if (!g_w->shown) SetTimer(g_w->hwnd, TIMER_SHOW, 1, nullptr);
     } else if (type == L"layout") {
-        g_view[0] = m.num(L"x"); g_view[1] = m.num(L"y"); g_view[2] = m.num(L"w"); g_view[3] = m.num(L"h");
+        g_w->view[0] = m.num(L"x"); g_w->view[1] = m.num(L"y"); g_w->view[2] = m.num(L"w"); g_w->view[3] = m.num(L"h");
+        g_w->strip = m.num(L"strip", 40);
         Layout();
     } else if (type == L"newTab") {
         std::wstring u = m.str(L"url");
         CreateTab(u.empty() ? L"" : ResolveInput(u), true, -1, false);
     } else if (type == L"closeTab") CloseTab(id);
-    else if (type == L"activate") Activate(id);
-    else if (type == L"move") MoveTab(id, (int)m.num(L"index", 0));
+    else if (type == L"activate") { if (WinOfTab(id) == g_w) Activate(id); }
+    else if (type == L"move") { if (WinOfTab(id) == g_w) MoveTab(id, (int)m.num(L"index", 0)); }
+    else if (type == L"tabDrag") { if (WinOfTab(id) == g_w) DragHint(id, m.boolean(L"out")); }
+    else if (type == L"tabDrop") {
+        if (WinOfTab(id) == g_w) { DragHint(id, false); POINT at; GetCursorPos(&at); DropTab(id, at); }
+        JVal r = JVal::O(); r.set(L"type", JVal::S(L"dragDone")); r.set(L"id", JVal::N(id)); Send(r);
+    }
     else if (type == L"navigate") NavigateActive(m.str(L"text"));
     else if (type == L"back") { if (t && t->wv) t->wv->GoBack(); }
     else if (type == L"forward") { if (t && t->wv) t->wv->GoForward(); }
@@ -1879,14 +2040,14 @@ static void OnUiMessage(const JVal& m) {
             if (x->wv && SUCCEEDED(x->wv.As(&w8))) w8->put_IsMuted(x->muted);
             SendTab(*x);
         }
-    } else if (type == L"min") { if (!g_kiosk) ShowWindow(g_hwnd, SW_MINIMIZE); }
-    else if (type == L"max") { if (!g_kiosk) ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
-    else if (type == L"close") { if (!g_lockOn) PostMessageW(g_hwnd, WM_CLOSE, 0, 0); }
+    } else if (type == L"min") { if (!g_kiosk) ShowWindow(g_w->hwnd, SW_MINIMIZE); }
+    else if (type == L"max") { if (!g_kiosk) ShowWindow(g_w->hwnd, IsZoomed(g_w->hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
+    else if (type == L"close") { if (!g_lockOn) PostMessageW(g_w->hwnd, WM_CLOSE, 0, 0); }
     else if (type == L"settings") {
         if (const JVal* s = m.get(L"settings")) if (MergeSettings(*s)) Toast(L"That value isn't valid");
         ApplyVaultCapture();
         SaveSettings();
-        ApplyBackdrop();
+        for (auto& w : g_wins) if (w->hwnd) { InWin in(w.get()); ApplyBackdrop(); }
         ApplyProfileSettings();
         SendSettingsState();
         ApplyAwake();
@@ -1914,11 +2075,11 @@ static void OnUiMessage(const JVal& m) {
         }
     }
     else if (type == L"downloads") OpenDownloads();
-    else if (type == L"drawer") g_drawerOpen = m.boolean(L"open");
+    else if (type == L"drawer") g_w->drawerOpen = m.boolean(L"open");
     else if (type == L"settingsPage") {
-        g_settingsPage = m.boolean(L"on");
-        if (g_settingsPage && g_chromeCtrl) g_chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-        else if (!g_settingsPage) FocusContent();
+        g_w->settingsPage = m.boolean(L"on");
+        if (g_w->settingsPage && g_w->chromeCtrl) g_w->chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        else if (!g_w->settingsPage) FocusContent();
     }
     else if (type == L"openVault") {
         if (m.boolean(L"returnAfter") && g_vaultExists && !g_vault.Unlocked()) g_vaultReturnAfterUnlock = true;
@@ -1933,7 +2094,7 @@ static void OnUiMessage(const JVal& m) {
     else if (type == L"bookmarksSave") { if (const JVal* b = m.get(L"items")) SaveBookmarksFrom(*b); }
     else if (type == L"bookmarkImport") ImportBookmarks(m.str(L"source"));
     else if (type == L"lockVault") LockVault();
-    else if (type == L"keyMenu") ShowKeyBar(g_activeId, false);
+    else if (type == L"keyMenu") ShowKeyBar(g_w->activeId, false);
     else if (type == L"fill") FillEntry((int)m.num(L"tab"), m.str(L"entry"));
     else if (type == L"fillNew") FillNew((int)m.num(L"tab"), L"");
     else if (type == L"fillRotation" || type == L"fillChange") FillNew((int)m.num(L"tab"), m.str(L"entry"));
@@ -1956,20 +2117,26 @@ static void OnUiMessage(const JVal& m) {
 static void Fatal(const wchar_t* what, HRESULT hr) {
     wchar_t buf[512];
     swprintf(buf, 512, L"%s\n\nError 0x%08X", what, (unsigned)hr);
-    MessageBoxW(g_hwnd, buf, L"Umbra", MB_ICONERROR);
+    MessageBoxW(g_w->hwnd, buf, L"Umbra", MB_ICONERROR);
     ExitProcess(1);
 }
 
-static void CreateChrome() {
-    g_env->CreateCoreWebView2Controller(g_hwnd, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-        [](HRESULT hr, ICoreWebView2Controller* c) -> HRESULT {
-            if (FAILED(hr) || !c) { Fatal(L"Could not create the browser UI.", hr); return S_OK; }
-            g_chromeCtrl = c;
-            c->get_CoreWebView2(&g_chrome);
+static void CreateChrome(Win* w) {
+    g_env->CreateCoreWebView2Controller(w->hwnd, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+        [w](HRESULT hr, ICoreWebView2Controller* c) -> HRESULT {
+            if (!Alive(w) || !w->hwnd) { if (c) c->Close(); return S_OK; }
+            InWin in(w);
+            if ((FAILED(hr) || !c) && w == g_wins.front().get()) { Fatal(L"Could not create the browser UI.", hr); return S_OK; }
+            if (FAILED(hr) || !c) {
+                RunLater([w] { for (Tab* t : TabsIn(w)) MoveTabToWindow(t->id, g_wins.front().get(), -1); });
+                return S_OK;
+            }
+            g_w->chromeCtrl = c;
+            c->get_CoreWebView2(&g_w->chrome);
             ComPtr<ICoreWebView2Controller2> c2;
-            if (SUCCEEDED(g_chromeCtrl.As(&c2))) c2->put_DefaultBackgroundColor({0, 0, 0, 0});
+            if (SUCCEEDED(g_w->chromeCtrl.As(&c2))) c2->put_DefaultBackgroundColor({0, 0, 0, 0});
 
-            ComPtr<ICoreWebView2Settings> s; g_chrome->get_Settings(&s);
+            ComPtr<ICoreWebView2Settings> s; g_w->chrome->get_Settings(&s);
             s->put_AreDevToolsEnabled(!g_uiDir.empty());
             s->put_IsStatusBarEnabled(FALSE);
             s->put_IsZoomControlEnabled(FALSE);
@@ -1983,19 +2150,21 @@ static void CreateChrome() {
             ComPtr<ICoreWebView2Settings9> s9; if (SUCCEEDED(s.As(&s9))) s9->put_IsNonClientRegionSupportEnabled(TRUE);
 
             EventRegistrationToken tok;
-            g_chrome->AddWebResourceRequestedFilter(L"https://umbra.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
-            g_chrome->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+            g_w->chrome->AddWebResourceRequestedFilter(L"https://umbra.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            g_w->chrome->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
                 [](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* a) { return ServeUi(a, 1); }).Get(), &tok);
-            g_chrome->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
+            g_w->chrome->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
                 [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* a) {
                     LPWSTR v; a->get_Uri(&v);
                     if (Take(v) != kShellUrl) a->put_Cancel(TRUE);
                     return S_OK;
                 }).Get(), &tok);
-            g_chrome->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+            g_w->chrome->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                 [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* a) { a->put_Handled(TRUE); return S_OK; }).Get(), &tok);
-            g_chrome->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>(
-                [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) {
+            g_w->chrome->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                [w](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) {
+                    if (!Alive(w)) return S_OK;
+                    InWin in(w);
                     LPWSTR src; a->get_Source(&src);
                     if (Take(src) != kShellUrl) return S_OK;
                     LPWSTR json; if (FAILED(a->get_WebMessageAsJson(&json))) return S_OK;
@@ -2005,15 +2174,17 @@ static void CreateChrome() {
                     }
                     return S_OK;
                 }).Get(), &tok);
-            g_chrome->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
-                [](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* a) {
+            g_w->chrome->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
+                [w](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* a) {
+                    if (!Alive(w)) return S_OK;
+                    InWin in(w);
                     COREWEBVIEW2_PROCESS_FAILED_KIND k; a->get_ProcessFailedKind(&k);
                     if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) RunLater([] { Restart(); });
-                    else RunLater([] { g_uiReady = false; if (g_chrome) g_chrome->Reload(); });
+                    else RunLater([] { g_w->uiReady = false; if (g_w->chrome) g_w->chrome->Reload(); });
                     return S_OK;
                 }).Get(), &tok);
             ComPtr<ICoreWebView2_11> w11;
-            if (SUCCEEDED(g_chrome.As(&w11)))
+            if (SUCCEEDED(g_w->chrome.As(&w11)))
                 w11->add_ContextMenuRequested(Callback<ICoreWebView2ContextMenuRequestedEventHandler>(
                     [](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* a) {
                         ComPtr<ICoreWebView2ContextMenuTarget> target; BOOL editable = FALSE;
@@ -2021,14 +2192,22 @@ static void CreateChrome() {
                         if (!editable && g_uiDir.empty()) a->put_Handled(TRUE);
                         return S_OK;
                     }).Get(), &tok);
-            g_chromeCtrl->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
-                [](ICoreWebView2Controller* c, ICoreWebView2AcceleratorKeyPressedEventArgs* a) { return OnAccelerator(c, a, true); }).Get(), &tok);
-            g_chromeCtrl->add_GotFocus(Callback<ICoreWebView2FocusChangedEventHandler>(
-                [](ICoreWebView2Controller*, IUnknown*) { g_focusChrome = true; return S_OK; }).Get(), &tok);
+            g_w->chromeCtrl->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+                [w](ICoreWebView2Controller* c, ICoreWebView2AcceleratorKeyPressedEventArgs* a) {
+                    if (!Alive(w)) return S_OK;
+                    InWin in(w);
+                    return OnAccelerator(c, a, true);
+                }).Get(), &tok);
+            g_w->chromeCtrl->add_GotFocus(Callback<ICoreWebView2FocusChangedEventHandler>(
+                [w](ICoreWebView2Controller*, IUnknown*) { w->focusChrome = true; return S_OK; }).Get(), &tok);
 
-            g_host = CreateWindowExW(0, kHostClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                                     0, 0, 0, 0, g_hwnd, nullptr, g_inst, nullptr);
+            SetWindowPos(g_w->host, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             Mark("shell view created");
+            if (w != g_wins.front().get()) {
+                Layout();
+                g_w->chrome->Navigate(kShellUrl);
+                return S_OK;
+            }
             ApplyProfileSettings();
             Mark("profile settings");
             TrimSiteCaches();
@@ -2036,7 +2215,7 @@ static void CreateChrome() {
             RefreshBrowserRegistration();
             Mark("registration");
             Layout();
-            g_chrome->Navigate(kShellUrl);
+            g_w->chrome->Navigate(kShellUrl);
             OpenStartupTabs();
             Mark("startup tabs requested");
             UpdateAdHosts();
@@ -2061,14 +2240,14 @@ static void CreateEnvironment() {
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
                 if (FAILED(hr) || !env) {
-                    if (++g_envAttempt < 20) SetTimer(g_hwnd, TIMER_ENV_RETRY, 400, nullptr);
+                    if (++g_envAttempt < 20) SetTimer(g_app, TIMER_ENV_RETRY, 400, nullptr);
                     else Fatal(L"Could not start the browser engine.", hr);
                     return S_OK;
                 }
                 g_env = env;
                 Mark("engine ready");
                 LPWSTR v; env->get_BrowserVersionString(&v); g_version = Take(v);
-                CreateChrome();
+                CreateChrome(g_wins.front().get());
                 return S_OK;
             }).Get());
     if (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) {
@@ -2076,7 +2255,7 @@ static void CreateEnvironment() {
                     L"Umbra", MB_ICONERROR);
         ExitProcess(1);
     } else if (FAILED(hr)) {
-        if (++g_envAttempt < 20) SetTimer(g_hwnd, TIMER_ENV_RETRY, 400, nullptr);
+        if (++g_envAttempt < 20) SetTimer(g_app, TIMER_ENV_RETRY, 400, nullptr);
         else Fatal(L"Could not start the browser engine.", hr);
     }
 }
@@ -2094,27 +2273,30 @@ static void Restart() {
     if (CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     }
-    PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+    PostMessageW(g_app, WM_APP_QUIT, 0, 0);
 }
 
 static void FinishClose() {
     if (g_closeFinished) return;
     g_closeFinished = true;
-    KillTimer(g_hwnd, TIMER_CLOSE);
+    KillTimer(g_app, TIMER_CLOSE);
     HistOnClose();
     LockVault();
     ClearClipboardIfOurs();
     if (g_vaultWnd) DestroyWindow(g_vaultWnd);
     for (auto& t : g_tabs) if (t->ctrl) t->ctrl->Close();
     g_tabs.clear();
-    if (g_chromeCtrl) g_chromeCtrl->Close();
-    DestroyWindow(g_hwnd);
+    std::vector<HWND> wins;
+    for (auto& w : g_wins) { if (w->chromeCtrl) w->chromeCtrl->Close(); if (w->hwnd) wins.push_back(w->hwnd); }
+    for (HWND h : wins) DestroyWindow(h);
+    DestroyWindow(g_app);
 }
 
 static void WipeSiteData(std::function<void()> done) {
     ComPtr<ICoreWebView2_2> w2; ComPtr<ICoreWebView2CookieManager> cm;
     auto profile = Profile(); ComPtr<ICoreWebView2Profile2> p2;
-    if (!g_chrome || FAILED(g_chrome.As(&w2)) || FAILED(w2->get_CookieManager(&cm)) || !profile || FAILED(profile.As(&p2))) { done(); return; }
+    ComPtr<ICoreWebView2> chrome = AnyChrome();
+    if (!chrome || FAILED(chrome.As(&w2)) || FAILED(w2->get_CookieManager(&cm)) || !profile || FAILED(profile.As(&p2))) { done(); return; }
 
     struct Join { int pending = 1; std::function<void()> done; void hit() { if (--pending == 0 && done) { auto d = std::move(done); done = nullptr; d(); } } };
     auto join = std::make_shared<Join>(); join->done = std::move(done);
@@ -2140,7 +2322,7 @@ static void WipeSiteData(std::function<void()> done) {
         params.set(L"origin", JVal::S(o));
         params.set(L"storageTypes", JVal::S(L"all"));
         join->pending++;
-        g_chrome->CallDevToolsProtocolMethod(L"Storage.clearDataForOrigin", params.dump().c_str(),
+        chrome->CallDevToolsProtocolMethod(L"Storage.clearDataForOrigin", params.dump().c_str(),
             Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>([join](HRESULT, LPCWSTR) { join->hit(); return S_OK; }).Get());
     }
     g_origins = kept;
@@ -2152,7 +2334,154 @@ static void WipeSiteData(std::function<void()> done) {
     join->hit();
 }
 
+static void AppClose() {
+    if (g_closing) return;
+    if (g_lockOn && !g_restarting && !g_sessionEnding) return;
+    if (g_lockOn) { g_lockOn = false; RemoveCovers(); ClipCursor(nullptr); }
+    g_closing = true;
+    for (auto& w : g_wins) if (w->fullscreen) { InWin in(w.get()); SetFullscreen(false); }
+    if (g_settings.boolean(L"wipeOnClose") && !KidMode() && AnyChrome() && !g_restarting) {
+        for (auto& w : g_wins) if (w->hwnd) ShowWindow(w->hwnd, SW_HIDE);
+        SetTimer(g_app, TIMER_CLOSE, 8000, nullptr);
+        WipeSiteData([] { SaveSession(); FinishClose(); });
+    } else {
+        SaveSession();
+        FinishClose();
+    }
+}
+
+static void CloseWindowOnly(Win* w) {
+    InWin in(w);
+    w->closingTabs = true;
+    if (w->fullscreen) SetFullscreen(false);
+    for (Tab* t : TabsIn(w)) CloseTab(t->id);
+    if (w->chromeCtrl) w->chromeCtrl->Close();
+    w->chromeCtrl.Reset(); w->chrome.Reset(); w->uiReady = false;
+    DestroyWindow(w->hwnd);
+    SaveSession();
+}
+
+static void FitOnScreen(RECT& r) {
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi);
+    const RECT& wa = mi.rcWork;
+    LONG w = std::min(r.right - r.left, wa.right - wa.left), h = std::min(r.bottom - r.top, wa.bottom - wa.top);
+    r.left = std::max(wa.left, std::min(r.left, wa.right - w));
+    r.top = std::max(wa.top, std::min(r.top, wa.bottom - h));
+    r.right = r.left + w; r.bottom = r.top + h;
+}
+static bool SavedRect(const JVal* sw, RECT& r) {
+    if (!sw) return false;
+    RECT s{(LONG)sw->num(L"l"), (LONG)sw->num(L"t"), (LONG)sw->num(L"r"), (LONG)sw->num(L"b")};
+    if (s.right - s.left < 300 || s.bottom - s.top < 200 || !MonitorFromRect(&s, MONITOR_DEFAULTTONULL)) return false;
+    r = s;
+    return true;
+}
+
+static bool CreateBrowserWindow(Win* w, const RECT& r) {
+    w->hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, g_wndClass.c_str(), L"Umbra",
+                              WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN,
+                              r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, g_inst, w);
+    if (!w->hwnd) return false;
+    InWin in(w);
+    ApplyBackdrop();
+    SetWindowPos(w->hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    w->host = CreateWindowExW(0, kHostClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                              0, 0, 0, 0, w->hwnd, nullptr, g_inst, nullptr);
+    SetTimer(w->hwnd, TIMER_SHOW, 2500, nullptr);
+    return true;
+}
+
+static Win* NewWindow(const RECT* where, bool maximized) {
+    RECT r;
+    if (where) r = *where;
+    else {
+        WINDOWPLACEMENT wp{sizeof(wp)}; GetWindowPlacement(g_w->hwnd, &wp);
+        r = g_w->fullscreen ? g_w->prevPlacement.rcNormalPosition : wp.rcNormalPosition;
+        LONG step = (LONG)lround(32 * Scale());
+        OffsetRect(&r, step, step);
+    }
+    FitOnScreen(r);
+    g_wins.push_back(std::make_unique<Win>());
+    Win* w = g_wins.back().get();
+    w->showMax = maximized;
+    if (!CreateBrowserWindow(w, r)) { g_wins.pop_back(); return nullptr; }
+    if (g_env) CreateChrome(w);
+    return w;
+}
+
+static void OpenNewWindow() {
+    if (KidMode() || g_closing || !g_env) return;
+    Win* w = NewWindow(nullptr, false);
+    if (!w) return;
+    InWin in(w);
+    CreateTab(L"", true, -1, false);
+}
+
+static void TearOff(int id, const POINT* at) {
+    Tab* t = FindTab(id);
+    if (!t || KidMode() || g_kiosk || g_closing) return;
+    Win* src = t->win;
+    WINDOWPLACEMENT wp{sizeof(wp)}; GetWindowPlacement(src->hwnd, &wp);
+    RECT r = src->fullscreen ? src->prevPlacement.rcNormalPosition : wp.rcNormalPosition;
+    const LONG w = r.right - r.left, h = r.bottom - r.top;
+    const double s = GetDpiForWindow(src->hwnd) / 96.0;
+    if (at) { r.left = at->x - (LONG)lround(100 * s); r.top = at->y - (LONG)lround(20 * s); }
+    else OffsetRect(&r, (LONG)lround(32 * s), (LONG)lround(32 * s));
+    r.right = r.left + w; r.bottom = r.top + h;
+    FitOnScreen(r);
+    if (TabsIn(src).size() < 2) {
+        if (!at) return;
+        if (src->fullscreen) { InWin in(src); SetFullscreen(false); }
+        if (IsZoomed(src->hwnd)) ShowWindow(src->hwnd, SW_RESTORE);
+        SetWindowPos(src->hwnd, nullptr, r.left, r.top, w, h, SWP_NOZORDER);
+        SetForegroundWindow(src->hwnd);
+        return;
+    }
+    if (Win* dest = NewWindow(&r, false)) MoveTabToWindow(id, dest, -1);
+}
+
+static Win* StripAt(POINT at, double* x) {
+    Win* w = WinOf(GetAncestor(WindowFromPoint(at), GA_ROOT));
+    if (!w || !w->uiReady || IsIconic(w->hwnd) || w->fullscreen) return nullptr;
+    POINT c = at; ScreenToClient(w->hwnd, &c);
+    const double s = GetDpiForWindow(w->hwnd) / 96.0;
+    InWin in(w);
+    if (c.y < 0 || (c.y - TopResizeBand()) / s > w->strip) return nullptr;
+    if (x) *x = c.x / s;
+    return w;
+}
+
+static Win* g_hintWin = nullptr;
+static void DragHint(int id, bool out) {
+    POINT at; GetCursorPos(&at);
+    double x = 0;
+    Win* target = out ? StripAt(at, &x) : nullptr;
+    if (target == WinOfTab(id)) target = nullptr;
+    auto hint = [](Win* w, double x) {
+        InWin in(w);
+        JVal m = JVal::O(); m.set(L"type", JVal::S(L"dropHint")); m.set(L"x", JVal::N(x)); Send(m);
+    };
+    if (Alive(g_hintWin) && g_hintWin != target) hint(g_hintWin, -1);
+    g_hintWin = target;
+    if (target) hint(target, x);
+}
+
+static void DropTab(int id, POINT at) {
+    Tab* t = FindTab(id);
+    if (!t || KidMode() || g_kiosk || g_closing) return;
+    double x = 0;
+    Win* target = StripAt(at, &x);
+    if (target == t->win) return;
+    if (!target) { TearOff(id, &at); return; }
+    MoveTabToWindow(id, target, -1);
+    InWin in(target);
+    JVal m = JVal::O(); m.set(L"type", JVal::S(L"dropAt")); m.set(L"id", JVal::N(id)); m.set(L"x", JVal::N(x)); Send(m);
+    SetForegroundWindow(target->hwnd);
+}
+
 static LRESULT CALLBACK HostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    InWin in(WinOf(GetParent(h)));
     switch (msg) {
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -2168,9 +2497,17 @@ static LRESULT CALLBACK HostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_NCCREATE) {
+        Win* w = reinterpret_cast<Win*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+        SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)w);
+        if (w) w->hwnd = h;
+    }
+    Win* self = reinterpret_cast<Win*>(GetWindowLongPtrW(h, GWLP_USERDATA));
+    if (!self) return DefWindowProcW(h, msg, wp, lp);
+    InWin in(self);
     switch (msg) {
     case WM_NCCALCSIZE:
-        if (wp && !g_fullscreen) {
+        if (wp && !g_w->fullscreen) {
             auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
             LONG top = p->rgrc[0].top;
             DefWindowProcW(h, msg, wp, lp);
@@ -2181,11 +2518,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        if (wp && g_fullscreen) return 0;
+        if (wp && g_w->fullscreen) return 0;
         break;
     case WM_NCHITTEST: {
         LRESULT hit = DefWindowProcW(h, msg, wp, lp);
-        if (hit != HTCLIENT || g_fullscreen || g_kiosk || IsZoomed(h)) return hit;
+        if (hit != HTCLIENT || g_w->fullscreen || g_kiosk || IsZoomed(h)) return hit;
         POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}; ScreenToClient(h, &pt);
         if (pt.y < TopResizeBand()) {
             RECT rc; GetClientRect(h, &rc);
@@ -2209,7 +2546,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp != SIZE_MINIMIZED) SendWindowState();
         return 0;
     case WM_MOVE: case WM_MOVING:
-        if (g_chromeCtrl) g_chromeCtrl->NotifyParentWindowPositionChanged();
+        if (g_w->chromeCtrl) g_w->chromeCtrl->NotifyParentWindowPositionChanged();
         if (Tab* t = Active()) if (t->ctrl) t->ctrl->NotifyParentWindowPositionChanged();
         break;
     case WM_GETMINMAXINFO: {
@@ -2238,36 +2575,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DISPLAYCHANGE:
         if (g_lockOn) RunLater([] { CoverOtherMonitors(); LockTick(); });
         break;
-    case WM_QUERYENDSESSION:
-        g_sessionEnding = true;
-        return TRUE;
-    case WM_ENDSESSION:
-        if (wp) { SaveSession(); ApplyUpdate(); }
-        else g_sessionEnding = false;
-        return 0;
     case WM_ACTIVATE:
+        if (LOWORD(wp) != WA_INACTIVE) g_lastWin = self;
         if (LOWORD(wp) != WA_INACTIVE) DefaultOnActivate();
-        if (LOWORD(wp) != WA_INACTIVE) RunLater([] { if (g_focusChrome && g_chromeCtrl) g_chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); else FocusContent(); });
+        if (LOWORD(wp) != WA_INACTIVE) RunLater([] { if (!CanFocus()) return; if (g_w->focusChrome && g_w->chromeCtrl) g_w->chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); else FocusContent(); });
         break;
     case WM_TIMER:
-        if (wp == TIMER_SLEEP) { SleepIdleTabs(); RelieveMemory(); }
-        if (wp == TIMER_KID) { WellTick(); ParentTick(); }
-        if (wp == TIMER_IDENTITY) { KillTimer(g_hwnd, TIMER_IDENTITY); IdentityProbe(); }
-        if (wp == TIMER_UPDATE) { SetTimer(g_hwnd, TIMER_UPDATE, 6 * 3600 * 1000, nullptr); UpdateCheck(false); }
-        else if (wp == TIMER_LOCK) { ParentTick(); LockTick(); }
-        else if (wp == TIMER_CLOSE) FinishClose();
-        else if (wp == TIMER_VAULT) VaultTick();
-        else if (wp == TIMER_CLIP) ClearClipboardIfOurs();
-        else if (wp == TIMER_SAVE) { SaveSession(); GhostTick(); }
-        else if (wp == TIMER_TOR) OnTorTimeout();
-        else if (wp == TIMER_ENV_RETRY) { KillTimer(h, wp); CreateEnvironment(); }
-        else if (wp == TIMER_SHOW) {
+        if (wp == TIMER_SHOW) {
             KillTimer(h, wp);
-            if (!g_shown) {
+            if (!g_w->shown) {
                 Mark("window shown");
-                g_shown = true;
-                const JVal* w = g_session.get(L"window");
-                ShowWindow(h, (w && w->boolean(L"max")) ? SW_SHOWMAXIMIZED : SW_SHOW);
+                g_w->shown = true;
+                ShowWindow(h, g_w->showMax ? SW_SHOWMAXIMIZED : SW_SHOW);
                 SetForegroundWindow(h);
             }
         }
@@ -2277,31 +2596,61 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (cd->dwData == 0x554D4252 && cd->cbData < 65536) {
             std::wstring u((const wchar_t*)cd->lpData, cd->cbData / sizeof(wchar_t));
             auto copy = u;
+            InWin last(LastWin());
             RunLater([copy] { CreateTab(copy.empty() ? L"" : ResolveInput(copy), true, -1, false); });
         }
-        if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
-        SetForegroundWindow(h);
+        if (HWND last = LastWin()->hwnd) {
+            if (IsIconic(last)) ShowWindow(last, SW_RESTORE);
+            SetForegroundWindow(last);
+        }
         return TRUE;
     }
+    case WM_CLOSE:
+        if (g_closing) return 0;
+        if (g_wins.size() > 1 && !g_lockOn) CloseWindowOnly(self);
+        else AppClose();
+        return 0;
+    case WM_DESTROY:
+        self->hwnd = nullptr; self->host = nullptr;
+        if (g_hintWin == self) g_hintWin = nullptr;
+        if (g_wins.size() > 1)
+            for (auto it = g_wins.begin(); it != g_wins.end(); ++it)
+                if (it->get() == self) { g_closedWins.push_back(std::move(*it)); g_wins.erase(it); break; }
+        return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+static LRESULT CALLBACK AppProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_TIMER:
+        if (wp == TIMER_SLEEP) { SleepIdleTabs(); RelieveMemory(); }
+        if (wp == TIMER_KID) { WellTick(); ParentTick(); }
+        if (wp == TIMER_IDENTITY) { KillTimer(h, TIMER_IDENTITY); IdentityProbe(); }
+        if (wp == TIMER_UPDATE) { SetTimer(h, TIMER_UPDATE, 6 * 3600 * 1000, nullptr); UpdateCheck(false); }
+        else if (wp == TIMER_LOCK) { ParentTick(); LockTick(); }
+        else if (wp == TIMER_CLOSE) FinishClose();
+        else if (wp == TIMER_VAULT) VaultTick();
+        else if (wp == TIMER_CLIP) ClearClipboardIfOurs();
+        else if (wp == TIMER_SAVE) { SaveSession(); GhostTick(); }
+        else if (wp == TIMER_TOR) OnTorTimeout();
+        else if (wp == TIMER_ENV_RETRY) { KillTimer(h, wp); CreateEnvironment(); }
+        return 0;
     case WM_APP_RUN: {
         std::unique_ptr<std::function<void()>> fn(reinterpret_cast<std::function<void()>*>(lp));
         if (!g_closing) (*fn)();
         return 0;
     }
+    case WM_APP_QUIT:
     case WM_CLOSE:
-        if (g_closing) return 0;
-        if (g_lockOn && !g_restarting && !g_sessionEnding) return 0;
-        if (g_lockOn) { g_lockOn = false; RemoveCovers(); ClipCursor(nullptr); }
-        g_closing = true;
-        if (g_fullscreen) SetFullscreen(false);
-        if (g_settings.boolean(L"wipeOnClose") && !KidMode() && g_chrome && !g_restarting) {
-            ShowWindow(h, SW_HIDE);
-            SetTimer(h, TIMER_CLOSE, 8000, nullptr);
-            WipeSiteData([] { SaveSession(); FinishClose(); });
-        } else {
-            SaveSession();
-            FinishClose();
-        }
+        AppClose();
+        return 0;
+    case WM_QUERYENDSESSION:
+        g_sessionEnding = true;
+        return TRUE;
+    case WM_ENDSESSION:
+        if (wp) { SaveSession(); ApplyUpdate(); }
+        else g_sessionEnding = false;
         return 0;
     case WM_WTSSESSION_CHANGE:
         if (wp == WTS_SESSION_LOCK || wp == WTS_CONSOLE_DISCONNECT || wp == WTS_REMOTE_DISCONNECT) LockVault();
@@ -2314,8 +2663,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_APP_TRAY:
         if (LOWORD(lp) == NIN_BALLOONUSERCLICK || LOWORD(lp) == WM_LBUTTONUP) {
-            if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
-            SetForegroundWindow(h);
+            InWin in(LastWin());
+            if (IsIconic(g_w->hwnd)) ShowWindow(g_w->hwnd, SW_RESTORE);
+            SetForegroundWindow(g_w->hwnd);
             JVal r = JVal::O(); r.set(L"type", JVal::S(L"openFamily")); Send(r);
         }
         return 0;
@@ -2346,6 +2696,8 @@ static void HardenProcess() {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     HardenProcess();
     g_inst = inst;
+    g_wins.push_back(std::make_unique<Win>());
+    g_w = g_wins.front().get();
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     DWORD restartFrom = 0;
@@ -2457,6 +2809,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, 16, 16, 0);
     wc.lpszClassName = g_wndClass.c_str();
     RegisterClassExW(&wc);
+    WNDCLASSEXW ac{sizeof(ac)};
+    ac.lpfnWndProc = AppProc;
+    ac.hInstance = inst;
+    ac.lpszClassName = kAppClass;
+    RegisterClassExW(&ac);
     WNDCLASSEXW hc{sizeof(hc)};
     hc.lpfnWndProc = HostProc;
     hc.hInstance = inst;
@@ -2464,31 +2821,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     hc.lpszClassName = kHostClass;
     RegisterClassExW(&hc);
 
+    g_app = CreateWindowExW(WS_EX_TOOLWINDOW, kAppClass, L"Umbra", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
+    if (!g_app) return 1;
+
     RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     int w = (wa.right - wa.left) * 3 / 4, hgt = (wa.bottom - wa.top) * 4 / 5;
     RECT r{wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - hgt) / 2, 0, 0};
     r.right = r.left + w; r.bottom = r.top + hgt;
-    if (const JVal* sw = g_session.get(L"window")) {
-        RECT s{(LONG)sw->num(L"l"), (LONG)sw->num(L"t"), (LONG)sw->num(L"r"), (LONG)sw->num(L"b")};
-        if (s.right - s.left >= 300 && s.bottom - s.top >= 200 && MonitorFromRect(&s, MONITOR_DEFAULTTONULL)) r = s;
-    }
-
-    g_hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, g_wndClass.c_str(), L"Umbra",
-                             WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN,
-                             r.left, r.top, r.right - r.left, r.bottom - r.top,
-                             nullptr, nullptr, inst, nullptr);
-    if (!g_hwnd) return 1;
-    ApplyBackdrop();
-    SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-    SetTimer(g_hwnd, TIMER_SLEEP, 30000, nullptr);
-    SetTimer(g_hwnd, TIMER_KID, KidMode() ? 5000 : 15000, nullptr);
-    if (KidMode() || g_kidShell) SetTimer(g_hwnd, TIMER_LOCK, 1000, nullptr);
-    SetTimer(g_hwnd, TIMER_SAVE, 60000, nullptr);
-    SetTimer(g_hwnd, TIMER_UPDATE, 60000, nullptr);
-    SetTimer(g_hwnd, TIMER_VAULT, 15000, nullptr);
+    SavedRect(g_session.get(L"window"), r);
+    if (const JVal* sw = g_session.get(L"window")) g_w->showMax = sw->boolean(L"max");
+    if (!CreateBrowserWindow(g_w, r)) return 1;
+    g_lastWin = g_w;
+    SetTimer(g_app, TIMER_SLEEP, 30000, nullptr);
+    SetTimer(g_app, TIMER_KID, KidMode() ? 5000 : 15000, nullptr);
+    if (KidMode() || g_kidShell) SetTimer(g_app, TIMER_LOCK, 1000, nullptr);
+    SetTimer(g_app, TIMER_SAVE, 60000, nullptr);
+    SetTimer(g_app, TIMER_UPDATE, 60000, nullptr);
+    SetTimer(g_app, TIMER_VAULT, 15000, nullptr);
     OpenUnlockedLevel();
-    WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION);
-    SetTimer(g_hwnd, TIMER_SHOW, 2500, nullptr);
+    WTSRegisterSessionNotification(g_app, NOTIFY_FOR_THIS_SESSION);
 
     Mark("window created, starting engine");
     CreateEnvironment();
@@ -2496,10 +2847,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {
+        g_w = LastWin();
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    g_chrome.Reset(); g_chromeCtrl.Reset(); g_env.Reset();
+    for (auto& w : g_wins) { w->chrome.Reset(); w->chromeCtrl.Reset(); }
+    g_env.Reset();
     CoUninitialize();
     if (mutex) { ReleaseMutex(mutex); CloseHandle(mutex); }
     if (!g_sessionEnding) ApplyUpdate();

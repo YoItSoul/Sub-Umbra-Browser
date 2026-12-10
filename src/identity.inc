@@ -65,14 +65,15 @@ static void IdentityFlush() {
 static void IdentityProbe() {
     if (g_idProbing || g_idReady) return;
     if (g_idAttempts == 0 && LoadCachedIdentity()) { IdentityFlush(); return; }
-    if (!g_chrome) { if (++g_idAttempts < 40) SetTimer(g_hwnd, TIMER_IDENTITY, 100, nullptr); else IdentityFlush(); return; }
+    ComPtr<ICoreWebView2> chrome = AnyChrome();
+    if (!chrome) { if (++g_idAttempts < 40) SetTimer(g_app, TIMER_IDENTITY, 100, nullptr); else IdentityFlush(); return; }
     g_idProbing = true;
     JVal p = JVal::O();
     p.set(L"expression", JVal::S(L"navigator.userAgentData.getHighEntropyValues([\"architecture\",\"bitness\",\"model\","
         L"\"platformVersion\",\"fullVersionList\",\"wow64\",\"formFactors\"]).then(h => JSON.stringify({ ua: navigator.userAgent, h }))"));
     p.set(L"awaitPromise", JVal::B(true));
     p.set(L"returnByValue", JVal::B(true));
-    g_chrome->CallDevToolsProtocolMethod(L"Runtime.evaluate", p.dump().c_str(),
+    chrome->CallDevToolsProtocolMethod(L"Runtime.evaluate", p.dump().c_str(),
         Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>([](HRESULT hr, LPCWSTR json) {
             g_idProbing = false;
             JVal r, v;
@@ -81,7 +82,7 @@ static void IdentityProbe() {
                 SaveCachedIdentity();
                 IdentityFlush();
             } else if (++g_idAttempts < 40) {
-                SetTimer(g_hwnd, TIMER_IDENTITY, 100, nullptr);
+                SetTimer(g_app, TIMER_IDENTITY, 100, nullptr);
             } else {
                 IdentityFlush();
             }

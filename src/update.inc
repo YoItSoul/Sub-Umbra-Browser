@@ -68,7 +68,7 @@ static void SendUpdateState() {
     m.set(L"current", JVal::S(UMBRA_VERSION_WSTR));
     m.set(L"next", JVal::S(g_updNext));
     m.set(L"error", JVal::S(g_updError));
-    Send(m);
+    Broadcast(m);
 }
 
 static bool StagedUpdate(UpdInfo& u, std::string* exeOut = nullptr) {
@@ -161,5 +161,5 @@ static void UpdateMessage(const std::wstring& type) {
         SendUpdateState();
     }
     else if (type == L"updCheck") UpdateCheck(true);
-    else if (type == L"updRestart") { g_updRestart = true; SaveSession(); PostMessageW(g_hwnd, WM_CLOSE, 0, 0); }
+    else if (type == L"updRestart") { g_updRestart = true; PostMessageW(g_app, WM_APP_QUIT, 0, 0); }
 }

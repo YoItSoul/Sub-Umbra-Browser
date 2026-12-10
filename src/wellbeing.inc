@@ -257,7 +257,7 @@ static void SendWell() {
     m.set(L"state", JVal::S(g_wellState == WS_BREAK ? L"break" : g_wellState == WS_TIMESUP ? L"timesup" : g_wellState == WS_BEDTIME ? L"bedtime" : L"ok"));
     int left = SecondsLeft();
     m.set(L"left", JVal::N(left < 0 ? -1 : left / 60));
-    m.set(L"tab", JVal::N(g_activeId));
+    m.set(L"tab", JVal::N(g_w->activeId));
     Send(m);
 }
 
@@ -275,9 +275,10 @@ static void FocusTick() {
     ULONGLONG now = GetTickCount64();
     double dt = g_lastTick ? std::min(60.0, (now - g_lastTick) / 1000.0) : 0;
     g_lastTick = now;
-    Tab* t = Active();
+    Win* fg = ForegroundWin();
+    Tab* t = fg ? FindTab(fg->activeId) : nullptr;
     LASTINPUTINFO li{sizeof li}; GetLastInputInfo(&li);
-    bool active = GetForegroundWindow() == g_hwnd && !IsIconic(g_hwnd) && (GetTickCount() - li.dwTime < 120000 || (t && t->audio));
+    bool active = fg && (GetTickCount() - li.dwTime < 120000 || (t && t->audio));
     if (!active || dt <= 0 || !t || !SiteListed(L"focusPauseSites", HostOf(t->url))) return;
     JVal& d = Today();
     std::wstring site = SiteOf(HostOf(t->url));
@@ -296,7 +297,7 @@ static void WellTick() {
     LASTINPUTINFO li{sizeof li}; GetLastInputInfo(&li);
     bool inputRecent = GetTickCount() - li.dwTime < 120000;
     bool testActive = g_dev && HasEnv(L"UMBRA_TEST_ACTIVE");
-    bool active = (testActive || (GetForegroundWindow() == g_hwnd && !IsIconic(g_hwnd) && (inputRecent || (t && t->audio)))) && !(t && t->wellShown);
+    bool active = (testActive || (ForegroundWin() && (inputRecent || (t && t->audio)))) && !(t && t->wellShown);
     if (active && dt > 0) {
         JVal& d = Today();
         d.set(L"total", JVal::N(d.num(L"total") + dt));

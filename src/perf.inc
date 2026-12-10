@@ -159,7 +159,7 @@ static void SleepIdleTabs() {
     ULONGLONG now = GetTickCount64();
     for (auto& up : g_tabs) {
         Tab* t = up.get();
-        if (t->id == g_activeId || !t->wv || t->audio || KeepAwake(t)) continue;
+        if (Showing(t) || !t->wv || t->audio || KeepAwake(t)) continue;
         ULONGLONG idle = now - t->lastActive;
         if (unloadMins > 0 && idle >= (ULONGLONG)(unloadMins * 60000)) { UnloadTab(t); continue; }
         if (sleepMins <= 0 || t->sleeping || idle < (ULONGLONG)(sleepMins * 60000)) continue;
@@ -167,7 +167,7 @@ static void SleepIdleTabs() {
         if (FAILED(t->wv.As(&w3))) continue;
         const int id = t->id;
         w3->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>([id](HRESULT hr, BOOL ok) {
-            if (Tab* t = FindTab(id)) if (SUCCEEDED(hr) && ok && id != g_activeId) { t->sleeping = true; SendTab(*t); }
+            if (Tab* t = FindTab(id)) if (SUCCEEDED(hr) && ok && !Showing(t)) { t->sleeping = true; SendTab(*t); }
             return S_OK;
         }).Get());
     }

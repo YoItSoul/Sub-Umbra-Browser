@@ -63,6 +63,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tab.active .corner { display: block; }
 .tab.sleeping .fav, .tab.sleeping .title { opacity: .5; }
 .tab.dragging { z-index: 5; transition: none; }
+.tab.detached { opacity: .35; transform: none !important; }
+#drophint { position: absolute; bottom: 4px; width: 2px; height: 26px; margin-left: -1px; border-radius: 1px; background: var(--accent);
+  pointer-events: none; display: none; z-index: 6; }
+#drophint.on { display: block; }
 .fav { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .fav img { width: 16px; height: 16px; border-radius: 3px; }
 .fav .ic { font-size: 13px; color: var(--fg3); }
@@ -492,6 +496,7 @@ a { color: var(--accent); text-decoration: none; }
 <body>
 <div id="ptoast" role="status"></div>
 <div id="strip">
+  <div id="drophint"></div>
   <div id="tabs"></div>
   <button id="newtab" title="New tab (Ctrl+T)"><span class="ic">&#xE710;</span></button>
   <button id="ghosttab" title="New ghost tab (Ctrl+Shift+N)"><svg class="ghostico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6a5 5 0 0 0-5 5v7.6l1.65-1.15L6.3 14.2 8 13.05l1.7 1.15 1.65-1.15L13 14.2V6.6a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.15" cy="7" r=".95" fill="currentColor"/><circle cx="9.85" cy="7" r=".95" fill="currentColor"/></svg></button>
@@ -665,38 +670,82 @@ function renderSetNav() {
 }
 
 let drag = null;
+const DETACH = 30;
 function onTabDown(e, el, id) {
   if (e.button !== 0 || e.target.closest("button")) return;
+  if (drag) endDrag({ type: "pointercancel" });
   if (id !== state.active || setPage.active) send({ type: "activate", id });
-  drag = { id, el, startX: e.clientX, moved: false, pid: e.pointerId };
+  drag = { id, el, startX: e.clientX, moved: false, out: false, pid: e.pointerId, hintQueued: false };
   el.setPointerCapture(e.pointerId);
+}
+function outsideStrip(e) {
+  if (isKid()) return false;
+  const r = $("#strip").getBoundingClientRect();
+  return e.clientY < r.top - DETACH || e.clientY > r.bottom + DETACH || e.clientX < -DETACH || e.clientX > innerWidth + DETACH;
 }
 tabsEl.addEventListener("pointermove", e => {
   if (!drag || e.pointerId !== drag.pid) return;
   const dx = e.clientX - drag.startX;
-  if (!drag.moved && Math.abs(dx) < 6) return;
+  if (!drag.moved && Math.abs(dx) < 6 && !outsideStrip(e)) return;
   if (!drag.moved) { drag.moved = true; drag.el.classList.add("dragging"); }
   const el = drag.el;
+  const out = outsideStrip(e);
+  if (out !== drag.out) {
+    drag.out = out;
+    el.classList.toggle("detached", out);
+    if (!out) send({ type: "tabDrag", id: drag.id, out: false });
+  }
+  if (out) {
+    if (!drag.hintQueued) {
+      drag.hintQueued = true;
+      requestAnimationFrame(() => { if (drag && drag.out) { drag.hintQueued = false; send({ type: "tabDrag", id: drag.id, out: true }); } });
+    }
+    return;
+  }
   el.style.transform = `translateX(${dx}px)`;
   const r = el.getBoundingClientRect(), mid = r.left + r.width / 2;
   const next = el.nextElementSibling, prev = el.previousElementSibling;
-  if (next) { const nr = next.getBoundingClientRect(); if (mid > nr.left + nr.width / 2) { tabsEl.insertBefore(next, el); drag.startX += nr.width; } }
+  if (next && !next.classList.contains("settab")) { const nr = next.getBoundingClientRect(); if (mid > nr.left + nr.width / 2) { tabsEl.insertBefore(next, el); drag.startX += nr.width; } }
   if (prev) { const pr = prev.getBoundingClientRect(); if (mid < pr.left + pr.width / 2) { tabsEl.insertBefore(el, prev); drag.startX -= pr.width; } }
   el.style.transform = `translateX(${e.clientX - drag.startX}px)`;
 });
-function endDrag() {
+function endDrag(e) {
   if (!drag) return;
-  const { el, id, moved } = drag;
+  const { el, id, moved, out } = drag;
   drag = null;
   el.style.transform = ""; el.classList.remove("dragging");
+  if (out) {
+    if (e.type === "pointerup") send({ type: "tabDrop", id });
+    else { send({ type: "tabDrag", id, out: false }); el.classList.remove("detached"); renderOrder(); }
+    return;
+  }
   if (moved) {
-    const index = [...tabsEl.children].indexOf(el);
-    state.order = [...tabsEl.children].map(x => +x.dataset.id);
+    const index = [...tabsEl.querySelectorAll(".tab:not(.settab)")].indexOf(el);
+    state.order = [...tabsEl.querySelectorAll(".tab:not(.settab)")].map(x => +x.dataset.id);
     send({ type: "move", id, index });
   }
 }
 tabsEl.addEventListener("pointerup", endDrag);
 tabsEl.addEventListener("pointercancel", endDrag);
+tabsEl.addEventListener("lostpointercapture", e => { if (drag && e.pointerId === drag.pid) endDrag({ type: "pointercancel" }); });
+function dropIndex(x, skip) {
+  const els = [...tabsEl.querySelectorAll(".tab:not(.settab)")].filter(t => +t.dataset.id !== skip);
+  let i = 0;
+  for (const t of els) { const r = t.getBoundingClientRect(); if (x > r.left + r.width / 2) i++; }
+  return { i, els };
+}
+function showDropHint(x) {
+  const hint = $("#drophint");
+  if (x < 0) { hint.classList.remove("on"); return; }
+  const { i, els } = dropIndex(x, -1);
+  const strip = $("#strip").getBoundingClientRect();
+  let at;
+  if (!els.length) at = tabsEl.getBoundingClientRect().left + 8;
+  else if (i < els.length) at = els[i].getBoundingClientRect().left;
+  else at = els[els.length - 1].getBoundingClientRect().right;
+  hint.style.left = Math.round(at - strip.left) + "px";
+  hint.classList.add("on");
+}
 tabsEl.addEventListener("dblclick", e => { if (!e.target.closest(".tab")) send({ type: "newTab" }); });
 $("#dragspace").addEventListener("auxclick", e => { if (e.button === 1) send({ type: "newTab" }); });
 
@@ -802,9 +851,10 @@ const viewport = $("#viewport");
 let lastRect = "";
 function reportLayout() {
   const r = viewport.getBoundingClientRect();
-  const m = { type: "layout", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  const strip = Math.round($("#strip").getBoundingClientRect().bottom);
+  const m = { type: "layout", x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), strip };
   if (setPage.active) { m.w = 0; m.h = 0; }
-  const key = `${m.x},${m.y},${m.w},${m.h}`;
+  const key = `${m.x},${m.y},${m.w},${m.h},${m.strip}`;
   if (key !== lastRect) { lastRect = key; send(m); }
 }
 new ResizeObserver(reportLayout).observe(viewport);
@@ -2529,6 +2579,18 @@ host && host.addEventListener("message", e => {
       document.body.classList.toggle("locked", !!m.locked);
       $("#wmax").innerHTML = m.maximized ? `<span class="ic">&#xE923;</span>` : `<span class="ic">&#xE922;</span>`;
       $("#wmax").title = m.maximized ? "Restore" : "Maximize";
+      break;
+    case "dropHint":
+      showDropHint(m.x);
+      break;
+    case "dropAt": {
+      showDropHint(-1);
+      send({ type: "move", id: m.id, index: dropIndex(m.x, m.id).i });
+      break;
+    }
+    case "dragDone":
+      tabsEl.querySelector(`.tab[data-id="${m.id}"]`)?.classList.remove("detached");
+      renderOrder();
       break;
     case "focusAddress":
       addr.focus(); addr.select();

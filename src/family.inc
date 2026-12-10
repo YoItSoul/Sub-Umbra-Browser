@@ -184,10 +184,10 @@ static void FamUiUpdate();
 static void FamNotify(const std::wstring& title, const std::wstring& text) {
     if (KidMode() || !FamParent()) return;
     Toast(title + L": " + text);
-    if (GetForegroundWindow() == g_hwnd) return;
-    FLASHWINFO fi{sizeof fi, g_hwnd, FLASHW_TRAY | FLASHW_TIMERNOFG, 0, 0};
+    if (WinOf(GetForegroundWindow())) return;
+    FLASHWINFO fi{sizeof fi, LastWin()->hwnd, FLASHW_TRAY | FLASHW_TIMERNOFG, 0, 0};
     FlashWindowEx(&fi);
-    NOTIFYICONDATAW nid{}; nid.cbSize = sizeof nid; nid.hWnd = g_hwnd; nid.uID = 7;
+    NOTIFYICONDATAW nid{}; nid.cbSize = sizeof nid; nid.hWnd = g_app; nid.uID = 7;
     nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE | NIF_INFO;
     nid.uCallbackMessage = WM_APP_TRAY;
     nid.hIcon = LoadIconW(g_inst, MAKEINTRESOURCEW(IDI_APP));
@@ -200,7 +200,7 @@ static void FamNotify(const std::wstring& title, const std::wstring& text) {
 }
 static void FamTrayRemove() {
     if (!g_famTray) return;
-    NOTIFYICONDATAW nid{}; nid.cbSize = sizeof nid; nid.hWnd = g_hwnd; nid.uID = 7;
+    NOTIFYICONDATAW nid{}; nid.cbSize = sizeof nid; nid.hWnd = g_app; nid.uID = 7;
     Shell_NotifyIconW(NIM_DELETE, &nid);
     g_famTray = false;
 }
@@ -425,7 +425,7 @@ static void FamUiUpdate() {
     if (KidMode()) return;
     JVal r = JVal::O(); r.set(L"type", JVal::S(L"famFeed")); r.set(L"feed", FamFeedJson());
     r.set(L"seen", JVal::N(Fam().num(L"seen", 0)));
-    Send(r);
+    Broadcast(r);
     SendSettingsState();
 }
 static int FamUnseen() {

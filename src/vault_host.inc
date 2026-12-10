@@ -140,7 +140,7 @@ static std::wstring PickKeyFile(bool save, const wchar_t* title) {
         ComPtr<IShellItem> f;
         if (SUCCEEDED(SHCreateItemFromParsingName(roots[0].c_str(), nullptr, IID_PPV_ARGS(&f)))) dlg->SetFolder(f.Get());
     }
-    if (FAILED(dlg->Show(g_hwnd))) return L"";
+    if (FAILED(dlg->Show(g_w->hwnd))) return L"";
     ComPtr<IShellItem> item; LPWSTR p = nullptr;
     if (FAILED(dlg->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &p))) return L"";
     return Take(p);
@@ -156,7 +156,7 @@ static void BroadcastVaultState() {
     m.set(L"count", JVal::N(g_vault.Unlocked() ? (double)g_vault.entries.size() : 0));
     m.set(L"keyHint", JVal::S(g_vault.hdr.keyHint));
     m.set(L"level", JVal::S(g_vaultExists && !g_vaultDamaged ? g_vault.hdr.level : L""));
-    Send(m); SendVault(m);
+    Broadcast(m); SendVault(m);
 }
 static void VaultMsg(const wchar_t* type, const std::wstring& text) {
     JVal m = JVal::O(); m.set(L"type", JVal::S(type)); m.set(L"text", JVal::S(text)); SendVault(m);
@@ -212,7 +212,7 @@ static void SendVaultEntries() {
 }
 
 static void CopySecret(const std::wstring& s) {
-    if (!OpenClipboard(g_vaultWnd ? g_vaultWnd : g_hwnd)) return;
+    if (!OpenClipboard(g_vaultWnd ? g_vaultWnd : g_app)) return;
     EmptyClipboard();
     auto put = [](UINT fmt, const void* data, size_t n) {
         HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, n); if (!g) return;
@@ -226,11 +226,11 @@ static void CopySecret(const std::wstring& s) {
     put(CF_UNICODETEXT, s.c_str(), (s.size() + 1) * sizeof(wchar_t));
     CloseClipboard();
     g_clipSeq = GetClipboardSequenceNumber();
-    SetTimer(g_hwnd, TIMER_CLIP, 30000, nullptr);
+    SetTimer(g_app, TIMER_CLIP, 30000, nullptr);
 }
 static void ClearClipboardIfOurs() {
-    KillTimer(g_hwnd, TIMER_CLIP);
-    if (g_clipSeq && GetClipboardSequenceNumber() == g_clipSeq && OpenClipboard(g_hwnd)) { EmptyClipboard(); CloseClipboard(); }
+    KillTimer(g_app, TIMER_CLIP);
+    if (g_clipSeq && GetClipboardSequenceNumber() == g_clipSeq && OpenClipboard(g_app)) { EmptyClipboard(); CloseClipboard(); }
     g_clipSeq = 0;
 }
 
@@ -475,7 +475,7 @@ static std::wstring PickCsvFile() {
         if (SUCCEEDED(SHCreateItemFromParsingName(dl, nullptr, IID_PPV_ARGS(&f)))) dlg->SetFolder(f.Get());
         CoTaskMemFree(dl);
     }
-    if (FAILED(dlg->Show(g_hwnd))) return L"";
+    if (FAILED(dlg->Show(g_w->hwnd))) return L"";
     ComPtr<IShellItem> item; LPWSTR p = nullptr;
     if (FAILED(dlg->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &p))) return L"";
     return Take(p);
@@ -770,8 +770,8 @@ static void StartRotation(const std::wstring& entryId) {
     g_rotations.push_back({entryId, site, SessionSeal(np), GetTickCount64()});
     uc::Wipe(np);
     CreateTab(e->origin + L"/.well-known/change-password", true, -1, false);
-    if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
-    SetForegroundWindow(g_hwnd);
+    if (IsIconic(g_w->hwnd)) ShowWindow(g_w->hwnd, SW_RESTORE);
+    SetForegroundWindow(g_w->hwnd);
     Toast(L"Opening " + site + L"'s change-password page" + (e->username.empty() ? L"" : L" for " + e->username) + L". Use the key button to fill the new password.");
     SendVaultEntries();
 }
@@ -1134,8 +1134,8 @@ static void OnVaultMessage(JVal& m) {
     else if (type == L"open") {
         if (vault::Entry* e = g_vault.Find(id)) {
             CreateTab(e->origin, true, -1, false);
-            if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
-            SetForegroundWindow(g_hwnd);
+            if (IsIconic(g_w->hwnd)) ShowWindow(g_w->hwnd, SW_RESTORE);
+            SetForegroundWindow(g_w->hwnd);
         }
     } else if (type == L"unnever") {
         std::wstring s = m.str(L"site");
@@ -1167,7 +1167,13 @@ static LRESULT CALLBACK VaultProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 static void CreateVaultView(HWND wnd);
 
 static void ShowVaultPanel(bool show) {
-    if (!g_env || !g_hwnd) return;
+    if (!g_env || !g_w->hwnd) return;
+    if (show && g_vaultWnd && g_vaultWin != g_w) {
+        if (Alive(g_vaultWin) && g_vaultShown) { InWin in(g_vaultWin); ShowVaultPanel(false); }
+        SetParent(g_vaultWnd, g_w->hwnd);
+        if (g_vaultCtrl) g_vaultCtrl->NotifyParentWindowPositionChanged();
+    }
+    if (show) g_vaultWin = g_w;
     if (show && !g_vaultWnd) {
         static bool registered = false;
         if (!registered) {
@@ -1177,7 +1183,7 @@ static void ShowVaultPanel(bool show) {
             RegisterClassExW(&wc);
             registered = true;
         }
-        g_vaultWnd = CreateWindowExW(0, kVaultClass, L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, g_hwnd, nullptr, g_inst, nullptr);
+        g_vaultWnd = CreateWindowExW(0, kVaultClass, L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, g_w->hwnd, nullptr, g_inst, nullptr);
         if (!g_vaultWnd) return;
         CreateVaultView(g_vaultWnd);
     }
@@ -1188,18 +1194,19 @@ static void ShowVaultPanel(bool show) {
     if (g_vaultCtrl) g_vaultCtrl->put_IsVisible(show);
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"vaultPanel")); m.set(L"open", JVal::B(show)); Send(m);
     if (show) {
-        if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
-        SetForegroundWindow(g_hwnd);
+        if (IsIconic(g_w->hwnd)) ShowWindow(g_w->hwnd, SW_RESTORE);
+        SetForegroundWindow(g_w->hwnd);
     } else RecycleVaultView();
     FocusContent();
 }
 static void OpenVaultWindow() { ShowVaultPanel(true); }
 static void ApplyVaultCapture() {
-    if (!g_hwnd) return;
-    bool hide = g_vaultShown && g_settings.boolean(L"vaultHideCapture", false);
-    SetWindowDisplayAffinity(g_hwnd, hide ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+    for (auto& w : g_wins) {
+        bool hide = g_vaultShown && w.get() == g_vaultWin && g_settings.boolean(L"vaultHideCapture", false);
+        if (w->hwnd) SetWindowDisplayAffinity(w->hwnd, hide ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+    }
 }
-static void HideVault() { if (g_vaultShown) ShowVaultPanel(false); }
+static void HideVault() { if (g_vaultShown && g_vaultWin == g_w) ShowVaultPanel(false); }
 
 static void RecycleVaultView() {
     if (!g_vaultWnd || !g_vaultCtrl) return;
@@ -1219,7 +1226,10 @@ static void CreateVaultView(HWND wnd) {
             c->put_IsVisible(g_vaultShown);
             EventRegistrationToken accTok;
             c->add_AcceleratorKeyPressed(Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
-                [](ICoreWebView2Controller* cc, ICoreWebView2AcceleratorKeyPressedEventArgs* a) { return OnAccelerator(cc, a, true); }).Get(), &accTok);
+                [](ICoreWebView2Controller* cc, ICoreWebView2AcceleratorKeyPressedEventArgs* a) {
+                    InWin in(Alive(g_vaultWin) ? g_vaultWin : nullptr);
+                    return OnAccelerator(cc, a, true);
+                }).Get(), &accTok);
             ComPtr<ICoreWebView2Settings> st; g_vaultWv->get_Settings(&st);
             { ComPtr<ICoreWebView2Settings8> s8; if (SUCCEEDED(st.As(&s8))) s8->put_IsReputationCheckingRequired(FALSE); }
             st->put_AreDevToolsEnabled(!g_uiDir.empty());
@@ -1252,6 +1262,7 @@ static void CreateVaultView(HWND wnd) {
                     auto m = std::make_shared<JVal>();
                     bool ok = raw.size() < 65536 && JParse(raw, *m) && m->t == JVal::Obj;
                     uc::Wipe(raw);
+                    InWin in(Alive(g_vaultWin) ? g_vaultWin : nullptr);
                     if (ok) RunLater([m] { OnVaultMessage(*m); WipeJ(*m); });
                     return S_OK;
                 }).Get(), &tok);
