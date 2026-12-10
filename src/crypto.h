@@ -94,6 +94,89 @@ inline bool Open(const uint8_t key[32], const Bytes& in, const void* aad, size_t
 
 inline bool Equal16(const uint8_t a[16], const uint8_t b[16]) { return crypto_verify16(a, b) == 0; }
 
+inline bool CpuHasAes() { int r[4]; __cpuid(r, 1); return (r[2] >> 25) & 1; }
+
+class Aes256 {
+    __m128i rk_[15];
+    static __m128i Mix(__m128i a, __m128i b) {
+        a = _mm_xor_si128(a, _mm_slli_si128(a, 4));
+        a = _mm_xor_si128(a, _mm_slli_si128(a, 8));
+        return _mm_xor_si128(a, b);
+    }
+    template <int Rcon> void Pair(int i) {
+        rk_[i] = Mix(rk_[i - 2], _mm_shuffle_epi32(_mm_aeskeygenassist_si128(rk_[i - 1], Rcon), 0xff));
+        if (i + 1 < 15) rk_[i + 1] = Mix(rk_[i - 1], _mm_shuffle_epi32(_mm_aeskeygenassist_si128(rk_[i], 0), 0xaa));
+    }
+public:
+    explicit Aes256(const uint8_t key[32]) {
+        rk_[0] = _mm_loadu_si128((const __m128i*)key);
+        rk_[1] = _mm_loadu_si128((const __m128i*)(key + 16));
+        Pair<0x01>(2); Pair<0x02>(4); Pair<0x04>(6); Pair<0x08>(8); Pair<0x10>(10); Pair<0x20>(12); Pair<0x40>(14);
+    }
+    ~Aes256() { crypto_wipe(rk_, sizeof rk_); }
+    Aes256(const Aes256&) = delete; Aes256& operator=(const Aes256&) = delete;
+    void Block(const uint8_t in[16], uint8_t out[16]) const {
+        __m128i b = _mm_xor_si128(_mm_loadu_si128((const __m128i*)in), rk_[0]);
+        for (int i = 1; i < 14; ++i) b = _mm_aesenc_si128(b, rk_[i]);
+        _mm_storeu_si128((__m128i*)out, _mm_aesenclast_si128(b, rk_[14]));
+    }
+    void Ctr(const uint8_t iv[16], const uint8_t* in, uint8_t* out, size_t n) const {
+        uint8_t ctr[16], ks[16]; memcpy(ctr, iv, 16);
+        for (size_t off = 0; off < n; off += 16) {
+            Block(ctr, ks);
+            size_t m = std::min<size_t>(16, n - off);
+            for (size_t i = 0; i < m; ++i) out[off + i] = in[off + i] ^ ks[i];
+            for (int i = 15; i >= 0 && ++ctr[i] == 0; --i) {}
+        }
+        crypto_wipe(ctr, 16); crypto_wipe(ks, 16);
+    }
+};
+
+inline void LayerKeys(const uint8_t key[32], uint8_t enc[32], uint8_t mac[32]) {
+    Kdf(key, 32, "umbra layer aes", nullptr, 0, enc, 32);
+    Kdf(key, 32, "umbra layer mac", nullptr, 0, mac, 32);
+}
+inline void LayerTag(const uint8_t mac[32], const void* aad, size_t aadlen, const uint8_t* ivct, size_t n, uint8_t tag[32]) {
+    crypto_blake2b_ctx c; crypto_blake2b_keyed_init(&c, 32, mac, 32);
+    uint64_t len = aadlen; crypto_blake2b_update(&c, (const uint8_t*)&len, 8);
+    crypto_blake2b_update(&c, (const uint8_t*)aad, aadlen);
+    crypto_blake2b_update(&c, ivct, n);
+    crypto_blake2b_final(&c, tag);
+}
+inline bool Layer(const uint8_t key[32], const Bytes& in, const void* aad, size_t aadlen, Bytes& out) {
+    if (!CpuHasAes()) return false;
+    uint8_t enc[32], mac[32]; LayerKeys(key, enc, mac);
+    out.assign(16 + in.size() + 32, 0);
+    Random(out.data(), 16);
+    { Aes256 aes(enc); aes.Ctr(out.data(), in.data(), out.data() + 16, in.size()); }
+    LayerTag(mac, aad, aadlen, out.data(), 16 + in.size(), out.data() + 16 + in.size());
+    crypto_wipe(enc, 32); crypto_wipe(mac, 32);
+    return true;
+}
+inline bool Unlayer(const uint8_t key[32], const Bytes& in, const void* aad, size_t aadlen, Bytes& out) {
+    out.clear();
+    if (in.size() < 48 || !CpuHasAes()) return false;
+    uint8_t enc[32], mac[32], tag[32]; LayerKeys(key, enc, mac);
+    size_t n = in.size() - 48;
+    LayerTag(mac, aad, aadlen, in.data(), 16 + n, tag);
+    bool ok = crypto_verify32(tag, in.data() + 16 + n) == 0;
+    if (ok) { out.resize(n); Aes256 aes(enc); aes.Ctr(in.data(), in.data() + 16, out.data(), n); }
+    crypto_wipe(enc, 32); crypto_wipe(mac, 32);
+    return ok;
+}
+inline bool Seal2(const uint8_t key[32], const void* pt, size_t ptlen, const void* aad, size_t aadlen, Bytes& out) {
+    Bytes inner; Seal(key, pt, ptlen, aad, aadlen, inner);
+    bool ok = Layer(key, inner, aad, aadlen, out);
+    Wipe(inner);
+    return ok;
+}
+inline bool Open2(const uint8_t key[32], const Bytes& in, const void* aad, size_t aadlen, Bytes& out) {
+    Bytes inner;
+    bool ok = Unlayer(key, in, aad, aadlen, inner) && Open(key, inner, aad, aadlen, out);
+    Wipe(inner);
+    return ok;
+}
+
 inline std::string B64(const uint8_t* p, size_t n) {
     static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string o;

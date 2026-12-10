@@ -74,6 +74,15 @@ p { margin: 0 0 10px; color: var(--fg2); }
 .note p { margin: 0; }
 .meter { height: 4px; border-radius: 2px; background: var(--hover); margin-top: 8px; overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; border-radius: 2px; transition: width .2s, background .2s; }
+.levels { display: grid; gap: 8px; margin-top: 14px; }
+.level { display: flex; gap: 12px; align-items: flex-start; text-align: left; width: 100%; padding: 12px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); color: var(--fg); font: inherit; cursor: pointer; }
+.level:hover { border-color: var(--fg3); }
+.level.on { border-color: var(--accent); }
+.level .ic { font-size: 16px; color: var(--fg3); margin-top: 2px; flex: none; }
+.level.on .ic { color: var(--accent); }
+.level b { display: block; font-size: 13.5px; font-weight: 600; }
+.level small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--fg2); }
+.level .now { margin-left: 6px; font-size: 11px; font-weight: 500; color: var(--accent); }
 .keyrow { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 4px 4px 12px; border-radius: 9px; background: var(--field); border: 1px solid var(--line); }
 .keyrow .ic { font-size: 14px; color: var(--fg3); flex: none; }
 .keyrow .kt { flex: 1; min-width: 0; font-size: 12.5px; color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -222,24 +231,27 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 <div class="center hidden" id="vSetup"><div class="panel">
   <div class="logo">u</div>
   <h1>Create your vault</h1>
-  <p>It opens with two things: a <b style="color:var(--fg)">master password</b> you remember and a <b style="color:var(--fg)">key file</b> you keep, ideally on a USB drive. Neither is stored anywhere else.</p>
+  <p>Choose how it locks. You can change this later in the vault's Security page.</p>
+  <div class="levels" id="sLevels"></div>
+  <div id="sPwBox">
   <label class="lab">Master password</label>
   <div class="field"><input type="password" id="sPw" autocomplete="off" spellcheck="false"><button class="iconbtn eye" data-for="sPw"><span class="ic">&#xE7B3;</span></button></div>
   <div class="meter"><i id="sMeter"></i></div><div class="meterlabel" id="sMeterLabel"></div>
   <div id="sGen"></div>
   <label class="lab">Confirm</label>
   <div class="field"><input type="password" id="sPw2" autocomplete="off" spellcheck="false"></div>
+  </div>
   <div class="err" id="sErr"></div>
-  <div class="actions"><button class="btn accent" id="sGo"><span class="ic">&#xE8B7;</span>Choose key file location</button></div>
-  <div class="note"><span class="ic">&#xE946;</span><p>Forget the master password and the vault can't be opened by anyone, including you. Pick a few unrelated words you'll remember.</p></div>
-  <div class="fine">Argon2id (256 MB, 4 passes) · XChaCha20-Poly1305 · Monocypher, open source and independently audited. Nothing leaves this PC.</div>
+  <div class="actions"><button class="btn accent" id="sGo"></button></div>
+  <div class="note" id="sNote"><span class="ic">&#xE946;</span><p id="sNoteText"></p></div>
+  <div class="fine" id="sFine">Argon2id (256 MB, 4 passes) · XChaCha20-Poly1305, then AES-256 · Monocypher, open source and independently audited. Nothing leaves this PC.</div>
 </div></div>
 
 <div class="center hidden" id="vUnlock"><div class="panel">
   <div class="logo">u</div>
   <h1>Umbra Vault is locked</h1>
   <p id="uKeyLine">It opens with your key file and your master password.</p>
-  <label class="lab">Key file</label>
+  <label class="lab" id="uKeyLab">Key file</label>
   <div class="keyrow" id="uKey"><span class="ic" id="uKeyIc">&#xE8B7;</span><span class="kt" id="uKeyText">Looking for your key file…</span><button class="btn" id="uKeyPick">Choose…</button></div>
   <label class="lab">Master password</label>
   <div class="field"><input type="password" id="uPw" autocomplete="off" spellcheck="false"><button class="iconbtn eye" data-for="uPw"><span class="ic">&#xE7B3;</span></button></div>
@@ -318,7 +330,27 @@ const icon = (code, cls) => { const s = el("span", "ic" + (cls ? " " + cls : "")
 const btn = (text, cls, fn, ic) => { const b = el("button", "btn " + (cls || "")); if (ic) b.append(icon(ic)); b.append(text); b.onclick = fn; return b; };
 const iconBtn = (ic, title, fn) => { const b = el("button", "iconbtn"); b.title = title; b.append(icon(ic)); b.onclick = fn; return b; };
 
-const S = { state: "none", busy: false, entries: [], never: [], rotateDays: 90, view: "all", sel: null, editing: null, revealed: {}, showCode: false, leak: { on: true, running: false, at: 0, error: "" } };
+const LEVELS = [
+  { id: "open", icon: "&#xE785;", name: "No lock", text: "Opens by itself. It keeps passwords out of plain files, but any program running on this PC can read them." },
+  { id: "password", icon: "&#xE72E;", name: "Master password", text: "Opens with a password you remember." },
+  { id: "keyfile", icon: "&#xE8D7;", name: "Master password and key file", text: "Also needs a key file you keep, ideally on a USB drive. Recommended." },
+];
+const levelName = id => (LEVELS.find(l => l.id === id) || LEVELS[2]).name;
+function levelPicker(sel, now, pick) {
+  const box = el("div", "levels");
+  for (const l of LEVELS) {
+    const b = el("button", "level" + (l.id === sel ? " on" : ""));
+    const ic = el("span", "ic"); ic.innerHTML = l.icon;
+    const t = el("div"), name = el("b", null, l.name);
+    if (l.id === now) name.append(el("span", "now", "Current"));
+    t.append(name, el("small", null, l.text));
+    b.append(ic, t);
+    b.onclick = () => pick(l.id);
+    box.append(b);
+  }
+  return box;
+}
+const S = { level: "", newLevel: "keyfile", state: "none", busy: false, entries: [], never: [], rotateDays: 90, view: "all", sel: null, editing: null, revealed: {}, showCode: false, leak: { on: true, running: false, at: 0, error: "" } };
 
 let toastTimer = 0;
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove("on"), 2600); }
@@ -417,19 +449,37 @@ function show(id) {
   if (f) setTimeout(() => $(f).focus(), 30);
 }
 function route() {
+  const kf = S.level !== "password";
+  for (const id of ["#uKeyLab", "#uKey", "#uRecover"]) $(id).classList.toggle("hidden", !kf);
+  if (!kf) $("#uNeedKey").classList.add("hidden");
+  $("#uKeyLine").textContent = kf ? "It opens with your key file and your master password." : "It opens with your master password.";
+  $("#lockBtn").classList.toggle("hidden", S.level === "open");
   if (S.showCode) return show("vCode");
   if (S.state === "none") return show("vSetup");
   if (S.state === "locked") { if ($("#vRecover").classList.contains("hidden")) show("vUnlock"); return; }
   show("app"); renderApp();
 }
 
+function renderSetupLevel() {
+  const l = S.newLevel;
+  $("#sLevels").replaceWith(Object.assign(levelPicker(l, "", id => { S.newLevel = id; $("#sErr").textContent = ""; renderSetupLevel(); }), { id: "sLevels" }));
+  $("#sPwBox").classList.toggle("hidden", l === "open");
+  $("#sFine").classList.toggle("hidden", l === "open");
+  $("#sGo").innerHTML = l === "keyfile" ? '<span class="ic">&#xE8B7;</span>Choose key file location' : "Create vault";
+  $("#sNote").classList.toggle("warn", l === "open");
+  $("#sNoteText").textContent = l === "open"
+    ? "Anyone who uses this Windows account, and any program running on it, can open this vault. Choose a lock if that matters to you."
+    : "Forget the master password and the vault can't be opened by anyone, including you. Pick a few unrelated words you'll remember.";
+}
+renderSetupLevel();
 $("#sPw").oninput = () => { meter($("#sPw"), $("#sMeter"), $("#sMeterLabel")); if (window.setupGen) setupGen.check($("#sPw").value); };
 $("#sGo").onclick = () => {
   const a = $("#sPw").value, b = $("#sPw2").value;
   $("#sErr").textContent = "";
+  if (S.newLevel === "open") return send({ type: "create", level: "open" });
   if (a.length < 12 || strength(a) < 3) return $("#sErr").textContent = "Use at least 12 characters that are hard to guess. A few unrelated words works well.";
   if (a !== b) return $("#sErr").textContent = "The passwords don't match.";
-  send({ type: "create", password: a });
+  send({ type: "create", level: S.newLevel, password: a });
 };
 $("#sPw2").onkeydown = e => { if (e.key === "Enter") $("#sGo").click(); };
 $("#sPw").onkeydown = e => { if (e.key === "Enter") $("#sPw2").focus(); };
@@ -698,8 +748,10 @@ function renderSheet() {
   } else {
     wrap.append(el("h1", null, "Security"));
     const enc = el("div", "card"); const eh = el("h3"); eh.append(icon("&#xE72E;"), "How your vault is protected");
-    enc.append(eh, el("p", null, "Unlocking needs your master password (stretched with Argon2id: 256 MB of memory, 4 passes) and your key file (256 random bits). Data is sealed with XChaCha20-Poly1305 by Monocypher, open-source and independently audited. No Windows security features hold your keys, and every algorithm is symmetric, so quantum attacks on RSA and elliptic curves do not apply. Copied passwords skip clipboard history and clear after 30 seconds, and the vault can be hidden from screenshots and screen recording (Settings, Passwords)."));
-    wrap.append(enc);
+    const opens = S.level === "open" ? "This vault has no lock: it opens by itself, so any program running on this PC can read it."
+      : "Unlocking needs your master password (stretched with Argon2id: 256 MB of memory, 4 passes)" + (S.level === "keyfile" ? " and your key file (256 random bits)." : ".");
+    enc.append(eh, el("p", null, opens + " Everything is encrypted twice, with two unrelated ciphers: XChaCha20-Poly1305 by Monocypher (open source, independently audited), then AES-256 on the processor's own AES instructions, so a break in either cipher alone reveals nothing. No Windows security features hold your keys, and every algorithm is symmetric, so quantum attacks on RSA and elliptic curves do not apply. Copied passwords skip clipboard history and clear after 30 seconds, and the vault can be hidden from screenshots and screen recording (Settings, Passwords)."));
+    wrap.append(enc, levelCard());
 
     wrap.append(importCard());
 
@@ -711,13 +763,16 @@ function renderSheet() {
     if (S.leak.on) lk.append(el("p", null, leakStatusText()), btn("Check now", "", () => send({ type: "leakCheckNow" }), "&#xE72C;"));
     wrap.append(lk);
 
+    if (S.level === "keyfile") {
     const ck = el("div", "card"); const kh = el("h3"); kh.append(icon("&#xE8B7;"), "Key file");
     ck.append(kh, el("p", null, S.keyHint ? "Last used from " + S.keyHint + ". Keep a second copy somewhere safe, separate from your recovery code." : "Keep a second copy somewhere safe."));
     ck.append(btn("Save a backup copy…", "", () => send({ type: "backupKey" })));
     wrap.append(ck);
+    }
 
+    if (S.level !== "open") {
     const cm = el("div", "card"); const mh = el("h3"); mh.append(icon("&#xE8AC;"), "Change master password");
-    cm.append(mh, el("p", null, "Needs your key file. You'll get a new recovery code; the old one stops working."));
+    cm.append(mh, el("p", null, S.level === "keyfile" ? "Needs your key file. You'll get a new recovery code; the old one stops working." : "The vault locks with the new password from now on."));
     const f1 = el("div", "field"), i1 = el("input"); i1.type = "password"; i1.placeholder = "Current master password"; f1.append(i1);
     const f2 = el("div", "field"), i2 = el("input"); i2.type = "password"; i2.placeholder = "New master password"; f2.append(i2);
     const f3 = el("div", "field"), i3 = el("input"); i3.type = "password"; i3.placeholder = "Confirm new password"; f3.append(i3);
@@ -739,6 +794,7 @@ function renderSheet() {
     });
     cm.append(f1, f2, m, ml, gen, f3, err, go);
     wrap.append(cm);
+    }
 
     const nv = el("div", "card"); const nh = el("h3"); nh.append(icon("&#xE8F8;"), "Never offer to save on");
     nv.append(nh);
@@ -748,12 +804,48 @@ function renderSheet() {
   }
 }
 
+function levelCard() {
+  const card = el("div", "card"); const h = el("h3"); h.append(icon("&#xE72E;"), "Security level");
+  card.append(h);
+  const to = S.levelTo || S.level;
+  card.append(levelPicker(to, S.level, id => { S.levelTo = id; renderSheet(); }));
+  if (to === S.level) return card;
+  const fields = [];
+  const mk = ph => { const f = el("div", "field"), i = el("input"); i.type = "password"; i.placeholder = ph; f.append(i); f.style.marginTop = "8px"; fields.push(f); return i; };
+  const cur = S.level !== "open" ? mk("Current master password") : null;
+  const nx = to !== "open" ? mk(S.level === "open" ? "New master password" : "New master password (leave empty to keep it)") : null;
+  const nx2 = to !== "open" ? mk("Confirm new password") : null;
+  const notes = [];
+  if (S.level === "keyfile") notes.push("Have your key file's drive plugged in.");
+  if (to === "keyfile") notes.push(S.level === "keyfile" ? "" : "You'll choose where to save a key file, then get a recovery code to write down.");
+  if (to === "open") notes.push("Without a lock, any program running on this PC can read your passwords.");
+  const err = el("div", "err"); err.id = "lvErr";
+  const go = btn("Change to " + levelName(to).toLowerCase(), "accent", () => {
+    err.textContent = "";
+    const n = nx ? nx.value : "";
+    if (nx && (n || S.level === "open")) {
+      if (n !== nx2.value) return err.textContent = "The new passwords don't match.";
+      if (n.length < 12 || strength(n) < 3) return err.textContent = "Use at least 12 characters that are hard to guess.";
+    }
+    S.lvPending = true;
+    send({ type: "setLevel", level: to, current: cur ? cur.value : "", next: n });
+    if (cur) cur.value = "";
+  });
+  for (const f of fields) f.querySelector("input").onkeydown = ev => { if (ev.key === "Enter") go.click(); };
+  const p = notes.filter(Boolean).join(" ");
+  if (p) { const n = el("p", null, p); n.style.marginTop = "12px"; card.append(n); }
+  card.append(...fields, err, go);
+  return card;
+}
+
 host && host.addEventListener("message", ev => {
   const m = ev.data;
   switch (m.type) {
     case "vault": {
       const was = S.state;
-      S.state = m.state; S.busy = m.busy; S.keyHint = m.keyHint;
+      const lvl = S.level;
+      S.state = m.state; S.busy = m.busy; S.keyHint = m.keyHint; S.level = m.level || "";
+      if (lvl !== S.level) { S.levelTo = ""; if (m.state === "unlocked" && S.view === "security") renderApp(); }
       setBusy(m.busy);
       if (m.state !== "unlocked") { S.entries = []; S.revealed = {}; S.generated = ""; S.sel = null; S.editing = null; }
       if (was !== m.state || m.state !== "unlocked") {
@@ -770,8 +862,9 @@ host && host.addEventListener("message", ev => {
       break;
     case "error": {
       const target = !$("#vSetup").classList.contains("hidden") ? "#sErr" : !$("#vRecover").classList.contains("hidden") ? "#rErr"
-                   : !$("#vUnlock").classList.contains("hidden") ? "#uErr" : S.editing && $("#eErr") ? "#eErr" : S.cmPending && $("#cmErr") ? "#cmErr" : null;
-      S.cmPending = false;
+                   : !$("#vUnlock").classList.contains("hidden") ? "#uErr" : S.editing && $("#eErr") ? "#eErr" : S.cmPending && $("#cmErr") ? "#cmErr"
+                   : S.lvPending && $("#lvErr") ? "#lvErr" : null;
+      S.cmPending = false; S.lvPending = false;
       if (target) $(target).textContent = m.text; else toast(m.text);
       if (target === "#uErr") $("#uNeedKey").classList.add("hidden");
       break;

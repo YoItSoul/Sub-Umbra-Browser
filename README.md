@@ -447,14 +447,23 @@ Opens as a panel over the page area (the lock button in the toolbar). Built only
 code compiled into the exe, with no Windows security components (no DPAPI, CNG, TPM or Hello):
 
 - Crypto: [Monocypher](https://monocypher.org) 4.0.2 (`deps/monocypher`, audited, BSD-2/CC0).
-  Argon2id (256 MiB, 4 passes, 4 lanes) on the master password; XChaCha20-Poly1305 for all
-  encryption; keyed BLAKE2b for key derivation and duplicate detection. Everything is symmetric
-  with 256-bit keys, so there is no RSA or elliptic-curve step for a quantum computer to break.
+  Argon2id (256 MiB, 4 passes, 4 lanes) on the master password; keyed BLAKE2b for key derivation
+  and duplicate detection. Everything is encrypted twice with unrelated ciphers: XChaCha20-Poly1305
+  inside, then AES-256-CTR with a keyed BLAKE2b MAC outside (on the processor's AES instructions,
+  which run in constant time), so a break in either cipher alone reveals nothing. Everything is
+  symmetric with 256-bit keys, so there is no RSA or elliptic-curve step for a quantum computer to break.
 - Master-password generator: diceware passphrases (8, 10 or 12 words; 10 words is about 129 bits)
   from the [EFF large wordlist](https://www.eff.org/dice) (CC BY 3.0, `data/wordlist.txt`; Umbra refuses to run if the built-in list isn't exactly 7,772 words), drawn
   with the vault's own random generator.
-- Two factors: master password + a 32-byte key file (keep it on a USB drive). A 160-bit recovery
-  code plus the password unlocks if the key file is lost, and issues a new key file.
+- Security levels, chosen when the vault is made and changeable later (Security page):
+  - **No lock:** opens by itself. It keeps passwords out of plain files, but any program running as
+    you can read them, and Umbra says so when it's chosen.
+  - **Master password.**
+  - **Master password and key file** (recommended): a 32-byte key file you keep on a USB drive. A
+    160-bit recovery code plus the password unlocks if the key file is lost, and issues a new key file.
+
+  Vaults made before levels existed are this last level, and get the second cipher layer the first
+  time they're unlocked (the old file is kept as `vault.umbra.v1.bak`).
 - Each password is encrypted again inside the encrypted vault and decrypted only for the moment it
   is copied, filled or revealed. Keys in memory are XOR-masked and page-locked.
 - Duplicate detection (keyed fingerprints), strength rating, rotation reminders and a guided

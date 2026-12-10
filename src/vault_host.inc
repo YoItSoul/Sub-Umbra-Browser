@@ -75,7 +75,7 @@ static bool LoadVaultHeader(vault::Header& h) {
     JVal j; return JParse(FromUtf8(s), j) && h.FromJson(j);
 }
 static bool SaveVault() {
-    g_vault.Seal();
+    if (!g_vault.Seal()) return false;
     return WriteFileAtomic(VaultPath(), ToUtf8(g_vault.hdr.ToJson().dump()));
 }
 
@@ -115,7 +115,7 @@ static std::wstring FindKeyFile(uint8_t secret[32]) {
 
 static void SendVault(const JVal& m);
 static void SendKeyStatus() {
-    if (!g_vaultExists || g_vault.Unlocked()) return;
+    if (!g_vaultExists || g_vault.Unlocked() || g_vault.hdr.level != L"keyfile") return;
     uint8_t secret[32];
     std::wstring path = FindKeyFile(secret);
     uc::Wipe(secret, sizeof secret);
@@ -155,6 +155,7 @@ static void BroadcastVaultState() {
     m.set(L"busy", JVal::B(g_vaultBusy));
     m.set(L"count", JVal::N(g_vault.Unlocked() ? (double)g_vault.entries.size() : 0));
     m.set(L"keyHint", JVal::S(g_vault.hdr.keyHint));
+    m.set(L"level", JVal::S(g_vaultExists && !g_vaultDamaged ? g_vault.hdr.level : L""));
     Send(m); SendVault(m);
 }
 static void VaultMsg(const wchar_t* type, const std::wstring& text) {
@@ -236,7 +237,7 @@ static void ClearClipboardIfOurs() {
 static void AfterUnlock();
 
 static void LockVault() {
-    if (!g_vault.Unlocked()) return;
+    if (!g_vault.Unlocked() || g_vault.hdr.level == L"open") return;
     g_vault.Lock();
     ClearClipboardIfOurs();
     BroadcastVaultState();
@@ -256,31 +257,61 @@ struct Key32 { uint8_t b[32] = {}; ~Key32() { crypto_wipe(b, 32); } };
 static bool GoodMaster(const std::wstring& pw) { return pw.size() >= 12 && vault::Strength(pw) >= 3; }
 static const wchar_t* kWeakMaster = L"Use at least 12 characters that are hard to guess. A few unrelated words works well.";
 
-static void VaultCreate(const std::wstring& password) {
+static bool GoodLevel(const std::wstring& l) { return l == L"open" || l == L"password" || l == L"keyfile"; }
+static void ShowPendingCode(const std::wstring& code, const std::wstring& keyPath, bool changed) {
+    if (code.empty()) return;
+    g_pendingCode = SessionSeal(code); g_pendingCodeKeyPath = keyPath; g_pendingCodeChanged = changed;
+}
+
+static void FinishUpgrade(const vault::Header& up) {
+    if (up.v < 2 || g_vault.hdr.v >= 2) return;
+    std::wstring keep = VaultPath() + L".v1.bak";
+    if (GetFileAttributesW(keep.c_str()) == INVALID_FILE_ATTRIBUTES) CopyFileW(VaultPath().c_str(), keep.c_str(), TRUE);
+    g_vault.hdr.TakeLocks(up);
+    if (!SaveVault()) VaultMsg(L"error", L"Couldn't save the vault with its second layer of encryption. It still opens as before.");
+}
+
+static void OpenUnlockedLevel() {
+    if (!g_vaultExists || g_vaultDamaged || g_vault.Unlocked() || g_vault.hdr.level != L"open") return;
+    Key32 dk;
+    if (vault::UnlockOpen(g_vault.hdr, dk.b) == vault::Fail::None && g_vault.Install(dk.b)) { BroadcastVaultState(); AfterUnlock(); }
+    else g_vaultDamaged = true;
+}
+
+static void VaultCreate(const std::wstring& level, const std::wstring& password) {
     if (g_vaultExists || g_vaultBusy || GetFileAttributesW(VaultPath().c_str()) != INVALID_FILE_ATTRIBUTES) return;
-    if (!GoodMaster(password)) { VaultMsg(L"error", kWeakMaster); return; }
-    std::wstring keyPath = PickKeyFile(true, L"Save your vault key file (a USB drive is best)");
-    if (keyPath.empty()) { VaultMsg(L"error", L"The vault needs a key file. Choose where to save it."); return; }
+    if (!GoodLevel(level)) return;
+    if (level != L"open" && !GoodMaster(password)) { VaultMsg(L"error", kWeakMaster); return; }
+    std::wstring keyPath;
+    if (level == L"keyfile") {
+        keyPath = PickKeyFile(true, L"Save your vault key file (a USB drive is best)");
+        if (keyPath.empty()) { VaultMsg(L"error", L"This level needs a key file. Choose where to save it."); return; }
+    }
     auto pw = MakeSecret(password);
     g_vaultBusy = true; BroadcastVaultState();
-    RunWorker([pw, keyPath]() -> std::function<void()> {
+    RunWorker([pw, keyPath, level]() -> std::function<void()> {
         struct R { vault::Header h; Key32 dk, secret; std::wstring code; bool ok = false; ~R() { uc::Wipe(code); } };
         auto r = std::make_shared<R>();
-        r->ok = vault::CreateKeys(*pw, r->h, r->dk.b, r->secret.b, r->code);
-        return [r, keyPath] {
+        r->ok = vault::CreateKeys(level, *pw, r->h, r->dk.b, r->secret.b, r->code);
+        return [r, keyPath, level] {
             g_vaultBusy = false;
-            if (!r->ok) { VaultMsg(L"error", L"Not enough free memory to secure the vault."); BroadcastVaultState(); return; }
-            std::string kf = vault::KeyFileText(r->secret.b);
-            bool wrote = WriteFileAtomic(keyPath, kf);
-            uc::Wipe(kf);
-            if (!wrote) { VaultMsg(L"error", L"Couldn't save the key file there. Try another location."); BroadcastVaultState(); return; }
+            if (!r->ok) {
+                VaultMsg(L"error", uc::CpuHasAes() ? L"Not enough free memory to secure the vault." : L"This PC's processor has no AES instructions, which the vault's second layer of encryption needs.");
+                BroadcastVaultState(); return;
+            }
+            if (level == L"keyfile") {
+                std::string kf = vault::KeyFileText(r->secret.b);
+                bool wrote = WriteFileAtomic(keyPath, kf);
+                uc::Wipe(kf);
+                if (!wrote) { VaultMsg(L"error", L"Couldn't save the key file there. Try another location."); BroadcastVaultState(); return; }
+            }
             g_vault.Lock();
             g_vault.hdr = r->h;
             g_vault.hdr.keyHint = keyPath;
             g_vault.key.Set(r->dk.b);
-            if (!SaveVault()) { g_vault.Lock(); VaultMsg(L"error", L"Couldn't write the vault file."); BroadcastVaultState(); return; }
+            if (!SaveVault()) { g_vault.key.Clear(); g_vault.Lock(); VaultMsg(L"error", L"Couldn't write the vault file."); BroadcastVaultState(); return; }
             g_vaultExists = true;
-            g_pendingCode = SessionSeal(r->code); g_pendingCodeKeyPath = keyPath; g_pendingCodeChanged = false;
+            ShowPendingCode(r->code, keyPath, false);
             BroadcastVaultState(); AfterUnlock();
             RecycleVaultView();
         };
@@ -293,9 +324,12 @@ static void VaultUnlock(const std::wstring& password, const std::wstring& explic
         VaultMsg(L"error", L"The vault file is damaged or was modified, so it can't be opened. The previous version is saved next to it as vault.umbra.bak.");
         return;
     }
+    if (g_vault.hdr.level == L"open") { OpenUnlockedLevel(); return; }
     auto secret = std::make_shared<Key32>();
     std::wstring found;
-    if (explicitKey.empty()) found = FindKeyFile(secret->b);
+    bool needKey = g_vault.hdr.level == L"keyfile";
+    if (!needKey) found = L"-";
+    else if (explicitKey.empty()) found = FindKeyFile(secret->b);
     else if (ReadKeyFile(explicitKey, secret->b)) found = explicitKey;
     if (found.empty()) {
         VaultMsg(L"needKey", explicitKey.empty() ? L"Plug in the drive with your key file, or browse to it."
@@ -309,18 +343,20 @@ static void VaultUnlock(const std::wstring& password, const std::wstring& explic
     RunWorker([pw, secret, h, found, fails]() -> std::function<void()> {
         if (fails >= 3) Sleep(std::min(30000, 1000 << std::min(fails - 3, 5)));
         auto dk = std::make_shared<Key32>();
-        vault::Fail f = vault::UnlockKeyFile(*pw, h, secret->b, dk->b);
-        return [f, dk, found] {
+        auto up = std::make_shared<vault::Header>();
+        vault::Fail f = h.level == L"password" ? vault::UnlockPassword(*pw, h, dk->b) : vault::UnlockKeyFile(*pw, h, secret->b, dk->b, up.get());
+        return [f, dk, found, up] {
             g_vaultBusy = false;
             if (f == vault::Fail::None && g_vault.Install(dk->b)) {
                 g_vaultFails = 0;
-                if (found != g_vault.hdr.keyHint) { g_vault.hdr.keyHint = found; SaveVault(); }
+                FinishUpgrade(*up);
+                if (g_vault.hdr.level == L"keyfile" && found != g_vault.hdr.keyHint) { g_vault.hdr.keyHint = found; SaveVault(); }
                 BroadcastVaultState(); AfterUnlock();
                 RecycleVaultView();
                 return;
             }
             if (f == vault::Fail::None) {
-                g_pendingVaultError = L"Your password and key file are right, but the vault data is damaged or was modified. The previous version is saved next to it as vault.umbra.bak.";
+                g_pendingVaultError = L"Your password is right, but the vault data is damaged or was modified. The previous version is saved next to it as vault.umbra.bak.";
                 BroadcastVaultState(); RecycleVaultView();
                 return;
             }
@@ -343,9 +379,9 @@ static void VaultRecover(const std::wstring& password, const std::wstring& code)
     g_vaultBusy = true; BroadcastVaultState();
     RunWorker([pw, rc, h, keyPath]() mutable -> std::function<void()> {
         auto dk = std::make_shared<Key32>(), secret = std::make_shared<Key32>();
-        auto hdr = std::make_shared<vault::Header>(h);
-        vault::Fail f = vault::Recover(*pw, *rc, *hdr, dk->b, secret->b);
-        return [f, dk, secret, hdr, keyPath] {
+        auto hdr = std::make_shared<vault::Header>();
+        vault::Fail f = vault::Recover(*pw, *rc, h, dk->b, secret->b, *hdr);
+        return [f, dk, secret, hdr, keyPath, h] {
             g_vaultBusy = false;
             if (f != vault::Fail::None) {
                 g_vaultFails++;
@@ -356,9 +392,11 @@ static void VaultRecover(const std::wstring& password, const std::wstring& code)
             bool wrote = WriteFileAtomic(keyPath, kf);
             uc::Wipe(kf);
             if (!wrote) { VaultMsg(L"error", L"Couldn't save the new key file there. Nothing was changed."); BroadcastVaultState(); return; }
-            g_vault.hdr = *hdr;
-            g_vault.hdr.keyHint = keyPath;
+            g_vault.hdr = h;
             if (!g_vault.Install(dk->b)) { VaultMsg(L"error", L"The vault data is damaged."); BroadcastVaultState(); return; }
+            if (h.v < 2) { std::wstring keep = VaultPath() + L".v1.bak"; if (GetFileAttributesW(keep.c_str()) == INVALID_FILE_ATTRIBUTES) CopyFileW(VaultPath().c_str(), keep.c_str(), TRUE); }
+            g_vault.hdr.TakeLocks(*hdr);
+            g_vault.hdr.keyHint = keyPath;
             SaveVault();
             g_vaultFails = 0;
             g_pendingVaultError.clear();
@@ -369,31 +407,57 @@ static void VaultRecover(const std::wstring& password, const std::wstring& code)
     });
 }
 
-static void VaultChangeMaster(const std::wstring& current, const std::wstring& next) {
-    if (!g_vault.Unlocked() || g_vaultBusy) return;
-    if (!GoodMaster(next)) { VaultMsg(L"error", kWeakMaster); return; }
+static void VaultSetLevel(const std::wstring& level, const std::wstring& current, const std::wstring& next) {
+    if (!g_vault.Unlocked() || g_vaultBusy || !GoodLevel(level)) return;
+    const vault::Header h = g_vault.hdr;
+    bool wasKey = h.level == L"keyfile", toKey = level == L"keyfile";
+    std::wstring newPw = next.empty() ? current : next;
+    if (level != L"open") {
+        if (next.empty() && h.level == L"open") { VaultMsg(L"error", L"Choose a master password."); return; }
+        if (!GoodMaster(newPw)) { VaultMsg(L"error", kWeakMaster); return; }
+    }
     auto secret = std::make_shared<Key32>();
-    if (FindKeyFile(secret->b).empty()) { VaultMsg(L"error", L"Plug in the drive with your key file first."); return; }
-    auto cur = MakeSecret(current), nx = MakeSecret(next);
-    vault::Header h = g_vault.hdr;
+    std::wstring keyPath = h.keyHint;
+    if (wasKey && FindKeyFile(secret->b).empty()) { VaultMsg(L"error", L"Plug in the drive with your key file first."); return; }
+    if (toKey && !wasKey) {
+        keyPath = PickKeyFile(true, L"Save your vault key file (a USB drive is best)");
+        if (keyPath.empty()) { VaultMsg(L"error", L"This level needs a key file. Choose where to save it."); return; }
+    }
+    auto cur = MakeSecret(current), nx = MakeSecret(level == L"open" ? L"" : newPw);
     g_vaultBusy = true; BroadcastVaultState();
-    RunWorker([cur, nx, secret, h]() -> std::function<void()> {
+    RunWorker([cur, nx, secret, h, level, wasKey, toKey, keyPath]() -> std::function<void()> {
         auto hdr = std::make_shared<vault::Header>(h);
         auto dk = std::make_shared<Key32>();
         auto code = MakeSecret(L"");
-        vault::Fail f = vault::UnlockKeyFile(*cur, *hdr, secret->b, dk->b);
-        bool ok = f == vault::Fail::None && vault::Rekey(*nx, *hdr, dk->b, secret->b, *code);
-        return [ok, f, hdr, code] {
+        vault::Fail f = vault::Prove(*cur, h, wasKey ? secret->b : nullptr, dk->b);
+        bool ok = f == vault::Fail::None && vault::BuildLocks(level, *nx, *hdr, dk->b, secret->b, wasKey && toKey, *code);
+        return [ok, f, hdr, code, secret, level, wasKey, toKey, keyPath] {
             g_vaultBusy = false;
-            if (!ok) { VaultMsg(L"error", f == vault::Fail::Password ? L"The current master password is wrong." : L"Couldn't change the password."); BroadcastVaultState(); return; }
-            g_vault.hdr.salt = hdr->salt; g_vault.hdr.m = hdr->m; g_vault.hdr.t = hdr->t; g_vault.hdr.p = hdr->p;
-            g_vault.hdr.wrapKey = hdr->wrapKey; g_vault.hdr.wrapRecovery = hdr->wrapRecovery;
-            if (!SaveVault()) { VaultMsg(L"error", L"Couldn't write the vault file."); BroadcastVaultState(); return; }
-            g_pendingCode = SessionSeal(*code); g_pendingCodeKeyPath.clear(); g_pendingCodeChanged = true;
+            if (!ok) {
+                VaultMsg(L"error", f == vault::Fail::Password ? L"The current master password is wrong." : f == vault::Fail::Memory ? L"Not enough free memory." : L"Couldn't change the vault's security.");
+                BroadcastVaultState(); return;
+            }
+            if (toKey && !wasKey) {
+                std::string kf = vault::KeyFileText(secret->b);
+                bool wrote = WriteFileAtomic(keyPath, kf);
+                uc::Wipe(kf);
+                if (!wrote) { VaultMsg(L"error", L"Couldn't save the key file there. Nothing was changed."); BroadcastVaultState(); return; }
+            }
+            vault::Header before = g_vault.hdr;
+            g_vault.hdr.TakeLocks(*hdr);
+            if (toKey) g_vault.hdr.keyHint = keyPath; else g_vault.hdr.keyHint.clear();
+            if (!SaveVault()) { g_vault.hdr = before; VaultMsg(L"error", L"Couldn't write the vault file. Nothing was changed."); BroadcastVaultState(); return; }
+            ShowPendingCode(*code, toKey && !wasKey ? keyPath : L"", wasKey);
             BroadcastVaultState();
             RecycleVaultView();
+            if (code->empty()) Toast(level == L"open" ? L"The vault no longer has a lock." : L"Vault security changed.");
         };
     });
+}
+
+static void VaultChangeMaster(const std::wstring& current, const std::wstring& next) {
+    if (!g_vault.hdr.Locked()) return;
+    VaultSetLevel(g_vault.hdr.level, current, next);
 }
 
 static std::wstring PickCsvFile() {
@@ -974,7 +1038,7 @@ static void OnVaultMessage(JVal& m) {
     } else if (type == L"codeDone") {
         uc::Wipe(g_pendingCode); g_pendingCodeKeyPath.clear();
         RecycleVaultView();
-    } else if (type == L"create") VaultCreate(m.str(L"password"));
+    } else if (type == L"create") VaultCreate(m.str(L"level", L"keyfile"), m.str(L"password"));
     else if (type == L"unlock") VaultUnlock(m.str(L"password"), L"");
     else if (type == L"unlockBrowse") {
         std::wstring path = PickKeyFile(false, L"Find your Umbra key file");
@@ -998,6 +1062,7 @@ static void OnVaultMessage(JVal& m) {
     else if (type == L"close") HideVault();
     else if (type == L"backupKey") VaultBackupKey();
     else if (type == L"changeMaster") VaultChangeMaster(m.str(L"current"), m.str(L"next"));
+    else if (type == L"setLevel") VaultSetLevel(m.str(L"level"), m.str(L"current"), m.str(L"next"));
     else if (type == L"passphrase") {
         int words = (int)m.num(L"words", 10);
         std::wstring s = vault::Passphrase(words);

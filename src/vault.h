@@ -177,37 +177,68 @@ inline bool ParseKeyFile(const std::string& text, uint8_t secret[32]) {
 inline void KeyCheck(const uint8_t secret[32], uint8_t out[16]) { uc::Kdf(secret, 32, "umbra keyfile check", nullptr, 0, out, 16); }
 
 struct Header {
+    int v = 2;
     std::wstring id, keyHint;
+    std::wstring level = L"keyfile";
     uint32_t m = 262144, t = 4, p = 4;
-    Bytes salt, keyCheck, wrapKey, wrapRecovery, data;
+    Bytes salt, keyCheck, wrapKey, wrapRecovery, wrapPassword, openKey, data;
 
     std::string Aad(const char* what) const { return "umbra-vault-v1|" + U8(id) + "|" + what; }
+    bool Locked() const { return level != L"open"; }
+
+    void TakeLocks(const Header& o) {
+        v = o.v; level = o.level; m = o.m; t = o.t; p = o.p; salt = o.salt; keyCheck = o.keyCheck;
+        wrapKey = o.wrapKey; wrapRecovery = o.wrapRecovery; wrapPassword = o.wrapPassword;
+        uc::Wipe(openKey); openKey = o.openKey;
+    }
 
     JVal ToJson() const {
         JVal j = JVal::O();
-        j.set(L"format", JVal::S(L"umbra-vault")); j.set(L"v", JVal::N(1));
+        j.set(L"format", JVal::S(L"umbra-vault")); j.set(L"v", JVal::N(v));
         j.set(L"id", JVal::S(id));
-        j.set(L"cipher", JVal::S(L"xchacha20-poly1305"));
-        JVal k = JVal::O();
-        k.set(L"alg", JVal::S(L"argon2id")); k.set(L"m", JVal::N(m)); k.set(L"t", JVal::N(t)); k.set(L"p", JVal::N(p));
-        k.set(L"salt", JVal::S(WB64(salt)));
-        j.set(L"kdf", k);
-        JVal kf = JVal::O(); kf.set(L"check", JVal::S(WB64(keyCheck))); kf.set(L"hint", JVal::S(keyHint));
-        j.set(L"keyfile", kf);
-        JVal w = JVal::O(); w.set(L"keyfile", JVal::S(WB64(wrapKey))); w.set(L"recovery", JVal::S(WB64(wrapRecovery)));
+        j.set(L"cipher", JVal::S(v >= 2 ? L"xchacha20-poly1305+aes-256-ctr-blake2b" : L"xchacha20-poly1305"));
+        if (v >= 2) j.set(L"level", JVal::S(level));
+        if (Locked()) {
+            JVal k = JVal::O();
+            k.set(L"alg", JVal::S(L"argon2id")); k.set(L"m", JVal::N(m)); k.set(L"t", JVal::N(t)); k.set(L"p", JVal::N(p));
+            k.set(L"salt", JVal::S(WB64(salt)));
+            j.set(L"kdf", k);
+        }
+        JVal w = JVal::O();
+        if (level == L"keyfile") {
+            JVal kf = JVal::O(); kf.set(L"check", JVal::S(WB64(keyCheck))); kf.set(L"hint", JVal::S(keyHint));
+            j.set(L"keyfile", kf);
+            w.set(L"keyfile", JVal::S(WB64(wrapKey))); w.set(L"recovery", JVal::S(WB64(wrapRecovery)));
+        } else if (level == L"password") {
+            w.set(L"password", JVal::S(WB64(wrapPassword)));
+        } else {
+            j.set(L"open", JVal::S(WB64(openKey)));
+        }
         j.set(L"wrap", w);
         j.set(L"data", JVal::S(WB64(data)));
         return j;
     }
     bool FromJson(const JVal& j) {
-        if (j.str(L"format") != L"umbra-vault" || j.num(L"v") != 1) return false;
-        const JVal *k = j.get(L"kdf"), *kf = j.get(L"keyfile"), *w = j.get(L"wrap");
-        if (!k || !kf || !w || k->str(L"alg") != L"argon2id") return false;
-        id = j.str(L"id"); keyHint = kf->str(L"hint");
+        if (j.str(L"format") != L"umbra-vault") return false;
+        v = (int)j.num(L"v");
+        if (v != 1 && v != 2) return false;
+        level = v >= 2 ? j.str(L"level") : L"keyfile";
+        if (level != L"open" && level != L"password" && level != L"keyfile") return false;
+        id = j.str(L"id");
+        const JVal* w = j.get(L"wrap");
+        if (!w || !UnWB64(j.str(L"data"), data)) return false;
+        if (level == L"open") return UnWB64(j.str(L"open"), openKey) && openKey.size() == 32;
+        const JVal* k = j.get(L"kdf");
+        if (!k || k->str(L"alg") != L"argon2id") return false;
         m = (uint32_t)k->num(L"m"); t = (uint32_t)k->num(L"t"); p = (uint32_t)k->num(L"p");
         if (m < 65536 || t < 3 || p < 1 || p > 16 || m > 4194304 || t > 64) return false;
-        return UnWB64(k->str(L"salt"), salt) && salt.size() == 16 && UnWB64(kf->str(L"check"), keyCheck) && keyCheck.size() == 16 &&
-               UnWB64(w->str(L"keyfile"), wrapKey) && UnWB64(w->str(L"recovery"), wrapRecovery) && UnWB64(j.str(L"data"), data);
+        if (!UnWB64(k->str(L"salt"), salt) || salt.size() != 16) return false;
+        if (level == L"password") return UnWB64(w->str(L"password"), wrapPassword);
+        const JVal* kf = j.get(L"keyfile");
+        if (!kf) return false;
+        keyHint = kf->str(L"hint");
+        return UnWB64(kf->str(L"check"), keyCheck) && keyCheck.size() == 16 &&
+               UnWB64(w->str(L"keyfile"), wrapKey) && UnWB64(w->str(L"recovery"), wrapRecovery);
     }
 };
 
@@ -223,29 +254,86 @@ inline void KeyFileKek(const uint8_t pwKey[32], const uint8_t secret[32], uint8_
 inline void RecoveryKek(const uint8_t pwKey[32], const std::string& code, uint8_t out[32]) {
     uc::Kdf(pwKey, 32, "umbra kek recovery", (const uint8_t*)code.data(), code.size(), out, 32);
 }
+inline void PasswordKek(const uint8_t pwKey[32], uint8_t out[32]) { uc::Kdf(pwKey, 32, "umbra kek password", nullptr, 0, out, 32); }
 
-inline bool CreateKeys(const std::wstring& password, Header& h, uint8_t dataKey[32], uint8_t secret[32], std::wstring& recovery) {
-    h.id = HexId();
-    h.salt = uc::Random(16);
-    uc::Random(dataKey, 32);
-    uc::Random(secret, 32);
-    uint8_t check[16]; KeyCheck(secret, check); h.keyCheck.assign(check, check + 16);
-    recovery = NewRecoveryCode();
-    uint8_t pwKey[32], kek[32], kekRec[32];
+inline bool LayerRecovery(const uint8_t pwKey[32], const Bytes& inner, const std::string& aad, Bytes& out) {
+    uint8_t k[32]; uc::Kdf(pwKey, 32, "umbra recovery layer", nullptr, 0, k, 32);
+    bool ok = uc::Layer(k, inner, aad.data(), aad.size(), out);
+    uc::Wipe(k, 32);
+    return ok;
+}
+inline bool UnlayerRecovery(const uint8_t pwKey[32], const Bytes& in, const std::string& aad, Bytes& inner) {
+    uint8_t k[32]; uc::Kdf(pwKey, 32, "umbra recovery layer", nullptr, 0, k, 32);
+    bool ok = uc::Unlayer(k, in, aad.data(), aad.size(), inner);
+    uc::Wipe(k, 32);
+    return ok;
+}
+
+inline bool BuildLocks(const std::wstring& level, const std::wstring& password, Header& h, const uint8_t dataKey[32],
+                       uint8_t secret[32], bool keepSecret, std::wstring& recovery) {
+    h.v = 2; h.level = level;
+    h.salt.clear(); h.keyCheck.clear(); h.wrapKey.clear(); h.wrapRecovery.clear(); h.wrapPassword.clear(); uc::Wipe(h.openKey);
+    uc::Wipe(recovery);
+    if (level == L"open") { h.openKey.assign(dataKey, dataKey + 32); return uc::CpuHasAes(); }
+    h.salt = uc::Random(16); h.m = 262144; h.t = 4; h.p = 4;
+    uint8_t pwKey[32];
     if (!PasswordKey(password, h, pwKey)) return false;
-    KeyFileKek(pwKey, secret, kek);
-    std::string code = NormalizeRecovery(recovery);
-    RecoveryKek(pwKey, code, kekRec);
-    std::string a1 = h.Aad("keyfile"), a2 = h.Aad("recovery");
-    uc::Seal(kek, dataKey, 32, a1.data(), a1.size(), h.wrapKey);
-    uc::Seal(kekRec, dataKey, 32, a2.data(), a2.size(), h.wrapRecovery);
-    uc::Wipe(pwKey, 32); uc::Wipe(kek, 32); uc::Wipe(kekRec, 32); uc::Wipe(code);
-    return true;
+    bool ok = false;
+    if (level == L"password") {
+        uint8_t kek[32]; PasswordKek(pwKey, kek);
+        std::string a = h.Aad("password");
+        ok = uc::Seal2(kek, dataKey, 32, a.data(), a.size(), h.wrapPassword);
+        uc::Wipe(kek, 32);
+    } else {
+        if (!keepSecret) uc::Random(secret, 32);
+        uint8_t check[16]; KeyCheck(secret, check); h.keyCheck.assign(check, check + 16);
+        recovery = NewRecoveryCode();
+        uint8_t kek[32], kekRec[32];
+        KeyFileKek(pwKey, secret, kek);
+        std::string code = NormalizeRecovery(recovery);
+        RecoveryKek(pwKey, code, kekRec);
+        std::string a1 = h.Aad("keyfile"), a2 = h.Aad("recovery");
+        Bytes inner; uc::Seal(kekRec, dataKey, 32, a2.data(), a2.size(), inner);
+        ok = uc::Seal2(kek, dataKey, 32, a1.data(), a1.size(), h.wrapKey) && LayerRecovery(pwKey, inner, a2, h.wrapRecovery);
+        uc::Wipe(inner); uc::Wipe(kek, 32); uc::Wipe(kekRec, 32); uc::Wipe(code);
+    }
+    uc::Wipe(pwKey, 32);
+    return ok;
+}
+
+inline bool CreateKeys(const std::wstring& level, const std::wstring& password, Header& h, uint8_t dataKey[32], uint8_t secret[32], std::wstring& recovery) {
+    h.id = HexId();
+    uc::Random(dataKey, 32);
+    return BuildLocks(level, password, h, dataKey, secret, false, recovery);
 }
 
 enum class Fail { None, Password, KeyFile, Memory };
 
-inline Fail UnlockKeyFile(const std::wstring& password, const Header& h, const uint8_t secret[32], uint8_t dataKey[32]) {
+inline bool TakeKey(Bytes& dk, uint8_t dataKey[32]) {
+    bool ok = dk.size() == 32;
+    if (ok) memcpy(dataKey, dk.data(), 32);
+    uc::Wipe(dk);
+    return ok;
+}
+
+inline Fail UnlockOpen(const Header& h, uint8_t dataKey[32]) {
+    if (h.openKey.size() != 32) return Fail::Password;
+    memcpy(dataKey, h.openKey.data(), 32);
+    return Fail::None;
+}
+
+inline Fail UnlockPassword(const std::wstring& password, const Header& h, uint8_t dataKey[32]) {
+    uint8_t pwKey[32], kek[32];
+    if (!PasswordKey(password, h, pwKey)) return Fail::Memory;
+    PasswordKek(pwKey, kek);
+    std::string aad = h.Aad("password");
+    Bytes dk;
+    bool ok = uc::Open2(kek, h.wrapPassword, aad.data(), aad.size(), dk) && TakeKey(dk, dataKey);
+    uc::Wipe(dk); uc::Wipe(pwKey, 32); uc::Wipe(kek, 32);
+    return ok ? Fail::None : Fail::Password;
+}
+
+inline Fail UnlockKeyFile(const std::wstring& password, const Header& h, const uint8_t secret[32], uint8_t dataKey[32], Header* up = nullptr) {
     uint8_t check[16]; KeyCheck(secret, check);
     if (h.keyCheck.size() != 16 || !uc::Equal16(check, h.keyCheck.data())) return Fail::KeyFile;
     uint8_t pwKey[32], kek[32];
@@ -253,46 +341,46 @@ inline Fail UnlockKeyFile(const std::wstring& password, const Header& h, const u
     KeyFileKek(pwKey, secret, kek);
     std::string aad = h.Aad("keyfile");
     Bytes dk;
-    bool ok = uc::Open(kek, h.wrapKey, aad.data(), aad.size(), dk) && dk.size() == 32;
-    if (ok) memcpy(dataKey, dk.data(), 32);
+    bool ok = (h.v >= 2 ? uc::Open2(kek, h.wrapKey, aad.data(), aad.size(), dk) : uc::Open(kek, h.wrapKey, aad.data(), aad.size(), dk)) && TakeKey(dk, dataKey);
+    if (ok && up && h.v < 2) {
+        *up = h; up->v = 2;
+        ok = uc::Layer(kek, h.wrapKey, aad.data(), aad.size(), up->wrapKey) && LayerRecovery(pwKey, h.wrapRecovery, h.Aad("recovery"), up->wrapRecovery);
+        if (!ok) uc::Wipe(dataKey, 32);
+    }
     uc::Wipe(dk); uc::Wipe(pwKey, 32); uc::Wipe(kek, 32);
     return ok ? Fail::None : Fail::Password;
 }
 
-inline Fail Recover(const std::wstring& password, const std::wstring& recovery, Header& h, uint8_t dataKey[32], uint8_t newSecret[32]) {
+inline Fail Recover(const std::wstring& password, const std::wstring& recovery, const Header& h, uint8_t dataKey[32], uint8_t newSecret[32], Header& up) {
+    if (h.level != L"keyfile") return Fail::Password;
     uint8_t pwKey[32], kekRec[32], kek[32];
     if (!PasswordKey(password, h, pwKey)) return Fail::Memory;
     std::string code = NormalizeRecovery(recovery);
     RecoveryKek(pwKey, code, kekRec);
     std::string aad = h.Aad("recovery");
-    Bytes dk;
-    bool ok = uc::Open(kekRec, h.wrapRecovery, aad.data(), aad.size(), dk) && dk.size() == 32;
+    Bytes dk, inner;
+    bool ok = h.v >= 2 ? UnlayerRecovery(pwKey, h.wrapRecovery, aad, inner) && uc::Open(kekRec, inner, aad.data(), aad.size(), dk)
+                       : uc::Open(kekRec, h.wrapRecovery, aad.data(), aad.size(), dk);
+    ok = ok && TakeKey(dk, dataKey);
     if (ok) {
-        memcpy(dataKey, dk.data(), 32);
+        up = h; up.v = 2;
         uc::Random(newSecret, 32);
-        uint8_t check[16]; KeyCheck(newSecret, check); h.keyCheck.assign(check, check + 16);
+        uint8_t check[16]; KeyCheck(newSecret, check); up.keyCheck.assign(check, check + 16);
         KeyFileKek(pwKey, newSecret, kek);
         std::string a1 = h.Aad("keyfile");
-        uc::Seal(kek, dataKey, 32, a1.data(), a1.size(), h.wrapKey);
+        ok = uc::Seal2(kek, dataKey, 32, a1.data(), a1.size(), up.wrapKey) &&
+             (h.v >= 2 || LayerRecovery(pwKey, h.wrapRecovery, aad, up.wrapRecovery));
+        if (!ok) uc::Wipe(dataKey, 32);
     }
-    uc::Wipe(dk); uc::Wipe(pwKey, 32); uc::Wipe(kekRec, 32); uc::Wipe(kek, 32); uc::Wipe(code);
+    uc::Wipe(dk); uc::Wipe(inner); uc::Wipe(pwKey, 32); uc::Wipe(kekRec, 32); uc::Wipe(kek, 32); uc::Wipe(code);
     return ok ? Fail::None : Fail::Password;
 }
 
-inline bool Rekey(const std::wstring& newPassword, Header& h, const uint8_t dataKey[32], const uint8_t secret[32], std::wstring& recovery) {
-    h.salt = uc::Random(16);
-    h.m = 262144; h.t = 4; h.p = 4;
-    recovery = NewRecoveryCode();
-    uint8_t pwKey[32], kek[32], kekRec[32];
-    if (!PasswordKey(newPassword, h, pwKey)) return false;
-    KeyFileKek(pwKey, secret, kek);
-    std::string code = NormalizeRecovery(recovery);
-    RecoveryKek(pwKey, code, kekRec);
-    std::string a1 = h.Aad("keyfile"), a2 = h.Aad("recovery");
-    uc::Seal(kek, dataKey, 32, a1.data(), a1.size(), h.wrapKey);
-    uc::Seal(kekRec, dataKey, 32, a2.data(), a2.size(), h.wrapRecovery);
-    uc::Wipe(pwKey, 32); uc::Wipe(kek, 32); uc::Wipe(kekRec, 32); uc::Wipe(code);
-    return true;
+inline Fail Prove(const std::wstring& password, const Header& h, const uint8_t* secret, uint8_t dataKey[32]) {
+    if (h.level == L"open") return UnlockOpen(h, dataKey);
+    if (h.level == L"password") return UnlockPassword(password, h, dataKey);
+    if (!secret) return Fail::KeyFile;
+    return UnlockKeyFile(password, h, secret, dataKey);
 }
 
 class Store {
@@ -374,7 +462,7 @@ public:
         key.Set(dataKey);
         std::string aad = hdr.Aad("data");
         Bytes pt;
-        if (!uc::Open(dataKey, hdr.data, aad.data(), aad.size(), pt)) { key.Clear(); return false; }
+        if (!(hdr.v >= 2 ? uc::Open2(dataKey, hdr.data, aad.data(), aad.size(), pt) : uc::Open(dataKey, hdr.data, aad.data(), aad.size(), pt))) { key.Clear(); return false; }
         JVal j; std::wstring text = W(std::string(pt.begin(), pt.end()));
         uc::Wipe(pt);
         bool parsed = JParse(text, j) && j.t == JVal::Obj;
@@ -401,7 +489,7 @@ public:
         return true;
     }
 
-    void Seal() {
+    bool Seal() {
         JVal j = JVal::O(), list = JVal::A();
         for (auto& e : entries) {
             JVal x = JVal::O();
@@ -420,8 +508,14 @@ public:
         JVal nv = JVal::A(); for (auto& s : never) nv.push(JVal::S(s));
         j.set(L"never", nv);
         std::string pt = U8(j.dump()), aad = hdr.Aad("data");
-        key.With([&](const uint8_t* k) { uc::Seal(k, pt.data(), pt.size(), aad.data(), aad.size(), hdr.data); return 0; });
+        Bytes out;
+        bool ok = key.With([&](const uint8_t* k) {
+            if (hdr.v >= 2) return uc::Seal2(k, pt.data(), pt.size(), aad.data(), aad.size(), out);
+            uc::Seal(k, pt.data(), pt.size(), aad.data(), aad.size(), out); return true;
+        });
         uc::Wipe(pt);
+        if (ok) hdr.data = std::move(out);
+        return ok;
     }
 };
 

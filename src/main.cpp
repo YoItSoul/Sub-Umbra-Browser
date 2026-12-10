@@ -2480,6 +2480,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     SetTimer(g_hwnd, TIMER_SAVE, 60000, nullptr);
     SetTimer(g_hwnd, TIMER_UPDATE, 60000, nullptr);
     SetTimer(g_hwnd, TIMER_VAULT, 15000, nullptr);
+    OpenUnlockedLevel();
     WTSRegisterSessionNotification(g_hwnd, NOTIFY_FOR_THIS_SESSION);
     SetTimer(g_hwnd, TIMER_SHOW, 2500, nullptr);
 
