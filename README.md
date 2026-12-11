@@ -14,7 +14,8 @@ One 1.5 MB program on the Chromium engine, with ghost tabs through Tor, a built-
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-7c6cf0?style=flat-square&logo=kofi&logoColor=white)](https://ko-fi.com/studioblack)
 
 <a href="https://github.com/YoItSoul/Sub-Umbra-Browser/releases/latest"><img src="https://img.shields.io/badge/Download_Umbra.exe-7c6cf0?style=for-the-badge" alt="Download Umbra.exe" height="34"></a>&nbsp;
-<a href="https://github.com/YoItSoul/Sub-Umbra-Browser/wiki"><img src="https://img.shields.io/badge/Read_the_wiki-2b2b36?style=for-the-badge" alt="Read the wiki" height="34"></a>
+<a href="https://github.com/YoItSoul/Sub-Umbra-Browser/wiki"><img src="https://img.shields.io/badge/Read_the_wiki-2b2b36?style=for-the-badge" alt="Read the wiki" height="34"></a>&nbsp;
+<a href="https://github.com/YoItSoul/Sub-Umbra-Shell"><img src="https://img.shields.io/badge/Sub_Umbra_Shell-2b2b36?style=for-the-badge" alt="Sub Umbra Shell" height="34"></a>
 
 <img src="assets/screenshots/home.png" alt="Umbra's start page" width="900">
 
@@ -51,12 +52,16 @@ One 1.5 MB program on the Chromium engine, with ghost tabs through Tor, a built-
 
 1. Download `Umbra.exe` from the [latest release](https://github.com/YoItSoul/Sub-Umbra-Browser/releases/latest)
    and run it. No installer, nothing else to install.
-2. Umbra isn't code-signed yet, so Windows may say "Windows protected your PC". Choose **More info**,
-   then **Run anyway**.
+2. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**.
 
 Umbra updates itself from then on. If Microsoft Defender flags it,
 [here's how to report it](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Defender-False-Positives).
 More in [Install and updates](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Install-and-Updates).
+
+## Also from Studio Black
+
+[**Sub Umbra Shell**](https://github.com/YoItSoul/Sub-Umbra-Shell): a fast, quiet taskbar, launcher and
+Alt+Tab for Windows 11, in native C++. It follows Umbra's theme when both are installed.
 
 ## Support
 
