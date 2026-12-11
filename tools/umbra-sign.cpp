@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <string>
+#include <vector>
 
 using uc::Bytes;
 static const char kMagic[8] = {'U', 'M', 'B', 'R', 'A', 'S', 'K', '1'};
@@ -94,18 +96,25 @@ static std::string Body(const std::string& version, const std::string& exe) {
     return "umbra-update 1\nversion " + version + "\nsize " + std::to_string(exe.size()) + "\nblake2b " + Hex(h, 64) + "\n";
 }
 
-static int Sign(const char* keyPath, const char* exePath, const char* version, const char* out) {
-    std::string exe;
-    if (!ReadAll(exePath, exe) || exe.size() < 4096 || exe[0] != 'M' || exe[1] != 'Z') { fprintf(stderr, "umbra-sign: %s is not an exe\n", exePath); return 1; }
-    for (const char* c = version; *c; ++c) if (!isdigit((unsigned char)*c) && *c != '.') { fprintf(stderr, "umbra-sign: version must look like 0.1.2\n"); return 1; }
+static int Sign(const char* keyPath, int n, char** jobs) {
+    std::vector<std::string> bodies;
+    for (int i = 0; i < n; ++i) {
+        const char *exePath = jobs[i * 3], *version = jobs[i * 3 + 1];
+        std::string exe;
+        if (!ReadAll(exePath, exe) || exe.size() < 4096 || exe[0] != 'M' || exe[1] != 'Z') { fprintf(stderr, "umbra-sign: %s is not an exe\n", exePath); return 1; }
+        for (const char* c = version; *c; ++c) if (!isdigit((unsigned char)*c) && *c != '.') { fprintf(stderr, "umbra-sign: version must look like 0.1.2\n"); return 1; }
+        bodies.push_back(Body(version, exe));
+    }
     uint8_t sk[64];
     if (!LoadKey(keyPath, sk)) return 1;
-    std::string body = Body(version, exe);
-    uint8_t sig[64]; crypto_eddsa_sign(sig, sk, (const uint8_t*)body.data(), body.size());
+    for (int i = 0; i < n; ++i) {
+        uint8_t sig[64]; crypto_eddsa_sign(sig, sk, (const uint8_t*)bodies[i].data(), bodies[i].size());
+        std::string file = bodies[i] + "sig " + Hex(sig, 64) + "\n";
+        const char* out = jobs[i * 3 + 2];
+        if (!WriteAll(out, file.data(), file.size())) { crypto_wipe(sk, 64); fprintf(stderr, "umbra-sign: can't write %s\n", out); return 1; }
+        fprintf(stderr, "Signed %s %s -> %s\n", jobs[i * 3], jobs[i * 3 + 1], out);
+    }
     crypto_wipe(sk, 64);
-    std::string file = body + "sig " + Hex(sig, 64) + "\n";
-    if (!WriteAll(out, file.data(), file.size())) { fprintf(stderr, "umbra-sign: can't write %s\n", out); return 1; }
-    fprintf(stderr, "Signed %s %s -> %s\n", exePath, version, out);
     return 0;
 }
 
@@ -125,8 +134,8 @@ static int Verify(const char* pubHex, const char* updPath, const char* exePath) 
 int main(int argc, char** argv) {
     std::string cmd = argc > 1 ? argv[1] : "";
     if (cmd == "keygen" && argc == 3) return Keygen(argv[2]);
-    if (cmd == "sign" && argc == 6) return Sign(argv[2], argv[3], argv[4], argv[5]);
+    if (cmd == "sign" && argc >= 6 && (argc - 3) % 3 == 0) return Sign(argv[2], (argc - 3) / 3, argv + 3);
     if (cmd == "verify" && argc == 5) return Verify(argv[2], argv[3], argv[4]);
-    fprintf(stderr, "usage:\n  umbra-sign keygen <keyfile>\n  umbra-sign sign <keyfile> <Umbra.exe> <version> <out>\n  umbra-sign verify <public-hex> <update-file> <Umbra.exe>\n");
+    fprintf(stderr, "usage:\n  umbra-sign keygen <keyfile>\n  umbra-sign sign <keyfile> <Umbra.exe> <version> <out> [<exe> <version> <out>]...\n  umbra-sign verify <public-hex> <update-file> <Umbra.exe>\n");
     return 2;
 }
