@@ -4,8 +4,7 @@
 
 # Sub Umbra Browser
 
-**A quiet, dark, private browser for Windows.**<br>
-One 1.5 MB program on the Chromium engine, with ghost tabs through Tor, a built-in password vault and family controls.
+**A quiet, dark, private browser for Windows.**
 
 [![Release](https://img.shields.io/github/v/release/YoItSoul/Sub-Umbra-Browser?style=flat-square&color=7c6cf0&label=release)](https://github.com/YoItSoul/Sub-Umbra-Browser/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/YoItSoul/Sub-Umbra-Browser/total?style=flat-square&color=2b2b36)](https://github.com/YoItSoul/Sub-Umbra-Browser/releases)
@@ -21,21 +20,14 @@ One 1.5 MB program on the Chromium engine, with ghost tabs through Tor, a built-
 
 </div>
 
-## Why Umbra
+## What you get
 
-- **Ghost tabs through Tor.** Private tabs that leave nothing behind and hide your address. Tor is
-  downloaded only if you turn them on. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Ghost-Tabs)
-- **Umbra Vault.** A built-in password manager with double encryption, a key-file option and a leak
-  check that never reveals your passwords. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Umbra-Vault)
-- **Private by default.** Ad and tracker blocking, HTTPS-only, encrypted DNS, Global Privacy Control
-  and third-party cookies off, while you stay signed in where you choose. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Privacy)
-- **Kid mode.** Approved sites only, a locked screen, gentle screen time, and
-  [family sync](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Family-Sync) to answer a child's
-  requests from another computer. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Kid-Mode)
-- **Safety and focus for adults.** Safe browsing, a pause before distracting sites, grayscale, and an
-  accountability lock on history. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Safety-and-Focus)
-- **Small, fast and hardened.** One file, no installer, a new tab in half a second, and signed
-  automatic updates. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Security)
+- **Ghost tabs.** Private tabs through Tor that leave nothing behind. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Ghost-Tabs)
+- **Your passwords, built in.** Umbra Vault keeps them encrypted and checks them for leaks. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Umbra-Vault)
+- **Private from the start.** Ads and trackers blocked, and you stay signed in where you choose. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Privacy)
+- **Safe for kids.** Approved sites only, screen time, and requests you can answer from another PC. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Kid-Mode)
+- **Help staying focused.** A pause before distracting sites, grayscale, and an accountability lock. [More](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Safety-and-Focus)
+- **Small and fast.** One file, no installer, and it keeps itself up to date.
 
 <table>
   <tr>
@@ -50,24 +42,15 @@ One 1.5 MB program on the Chromium engine, with ghost tabs through Tor, a built-
 
 ## Install
 
-1. Download `Umbra.exe` from the [latest release](https://github.com/YoItSoul/Sub-Umbra-Browser/releases/latest)
-   and run it. No installer, nothing else to install.
-2. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**.
-
-Umbra updates itself from then on. If Microsoft Defender flags it,
-[here's how to report it](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Defender-False-Positives).
-More in [Install and updates](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Install-and-Updates).
+[Download `Umbra.exe`](https://github.com/YoItSoul/Sub-Umbra-Browser/releases/latest) and run it. That's it.
+If Defender ever flags it, [here's what to do](https://github.com/YoItSoul/Sub-Umbra-Browser/wiki/Defender-False-Positives).
 
 ## Also from Studio Black
 
-[**Sub Umbra Shell**](https://github.com/YoItSoul/Sub-Umbra-Shell): a fast, quiet taskbar, launcher and
-Alt+Tab for Windows 11, in native C++. It follows Umbra's theme when both are installed.
+[**Sub Umbra Shell**](https://github.com/YoItSoul/Sub-Umbra-Shell): a faster, calmer taskbar for Windows 11. It matches Umbra's theme.
 
-## Support
-
-Umbra is free, with no ads and no accounts. If it's useful to you, you can
-[support it on Ko-fi](https://ko-fi.com/studioblack). Made by Studio Black.
+If Umbra is useful to you, you can [support it on Ko-fi](https://ko-fi.com/studioblack).
 
 *Sub umbra* is Latin for "under the shadow", from Psalm 17:8: "hide me under the shadow of thy wings".
 
-GPL-3.0; see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md). Copyright (C) 2026 Studio Black.
+GPL-3.0; see [`NOTICE.md`](NOTICE.md). Copyright (C) 2026 Studio Black.
