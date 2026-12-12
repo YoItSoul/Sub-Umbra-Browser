@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <thread>
 #include <unordered_set>
+#include <unordered_map>
 #include <map>
 #include <ctime>
 #include <winhttp.h>
@@ -63,6 +64,8 @@ struct Win {
     bool settingsPage = false;
     bool htmlFullscreen = false, focusChrome = false;
     double view[4] = {0, 0, 0, 0};
+    double popup[4] = {0, 0, 0, 0};
+    bool cutout = false;
     double strip = 40;
     bool closingTabs = false;
     WINDOWPLACEMENT prevPlacement{sizeof(WINDOWPLACEMENT)};
@@ -294,6 +297,7 @@ static void SettingsDefaults() {
     def(L"cacheLimitMb", JVal::N(250));
     def(L"autoUpdate", JVal::B(true));
     def(L"preconnect", JVal::B(true));
+    def(L"addressSuggest", JVal::B(true));
     def(L"popupBlock", JVal::B(true));
     def(L"popupAllowSites", JVal::S(L""));
     def(L"stripTracking", JVal::B(true));
@@ -790,6 +794,19 @@ static void Layout() {
         int w = std::max(0, std::min((int)lround(g_w->view[2] * s), (int)(rc.right - x)));
         int h = std::max(0, std::min((int)lround(g_w->view[3] * s), (int)(rc.bottom - y)));
         SetWindowPos(g_w->host, HWND_TOP, x, y, w, h, SWP_NOACTIVATE);
+        if (g_w->popup[2] > 0 && g_w->popup[3] > 0) {
+            HRGN all = CreateRectRgn(0, 0, w, h);
+            int px = cb.left + (int)lround(g_w->popup[0] * s) - x, py = cb.top + (int)lround(g_w->popup[1] * s) - y;
+            const int r = (int)lround(20 * s);
+            HRGN hole = CreateRoundRectRgn(px, py, px + (int)lround(g_w->popup[2] * s) + 1, py + (int)lround(g_w->popup[3] * s) + 1, r, r);
+            CombineRgn(all, all, hole, RGN_DIFF);
+            DeleteObject(hole);
+            SetWindowRgn(g_w->host, all, TRUE);
+            g_w->cutout = true;
+        } else if (g_w->cutout) {
+            SetWindowRgn(g_w->host, nullptr, TRUE);
+            g_w->cutout = false;
+        }
         if (g_vaultWnd && g_vaultWin == g_w)
             SetWindowPos(g_vaultWnd, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | (g_vaultShown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     }
@@ -831,6 +848,11 @@ static void FocusAddressBar() {
     if (!g_w->chromeCtrl) return;
     if (CanFocus()) g_w->chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     JVal m = JVal::O(); m.set(L"type", JVal::S(L"focusAddress")); Send(m);
+}
+static bool ClickInViews(HWND h) {
+    POINT pt; RECT rc;
+    if (!GetCursorPos(&pt) || !ScreenToClient(h, &pt) || !GetClientRect(h, &rc) || !PtInRect(&rc, pt)) return false;
+    return pt.y >= TopResizeBand() + (int)lround(g_w->strip * Scale());
 }
 static void FocusContent() {
     if (!CanFocus()) return;
@@ -1145,7 +1167,7 @@ static void ConfigureContent(Tab* t) {
         }).Get(), &tok);
 
     t->wv->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
-        [id](ICoreWebView2* w, ICoreWebView2NavigationStartingEventArgs* a) {
+        [id](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* a) {
             InWin in(WinOfTab(id));
             LPWSTR v; a->get_Uri(&v); std::wstring uri = Take(v);
             if (StartsWith(uri, kSearchUrl)) {
@@ -1324,7 +1346,7 @@ static void ConfigureContent(Tab* t) {
         }).Get(), &tok);
 
     t->wv->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
-        [id](ICoreWebView2* w, ICoreWebView2ProcessFailedEventArgs* a) {
+        [id](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* a) {
             InWin in(WinOfTab(id));
             COREWEBVIEW2_PROCESS_FAILED_KIND k; a->get_ProcessFailedKind(&k);
             if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) RunLater([] { Restart(); });
@@ -1880,7 +1902,7 @@ static void TabMenu(int id) {
     case NEWWIN: TearOff(id, nullptr); break;
     case CLOSE: CloseTab(id); break;
     case OTHERS: for (Tab* x : TabsIn(g_w)) if (x->id != id) close.push_back(x->id); break;
-    case RIGHT: { auto in = TabsIn(g_w); for (int i = StripIndex(id) + 1; i < (int)in.size(); ++i) close.push_back(in[i]->id); break; }
+    case RIGHT: { auto strip = TabsIn(g_w); for (int i = StripIndex(id) + 1; i < (int)strip.size(); ++i) close.push_back(strip[i]->id); break; }
     case REOPEN: ReopenClosed(); break;
     }
     if (!close.empty()) { Activate(id); for (int x : close) CloseTab(x); }
@@ -2055,6 +2077,11 @@ static void OnUiMessage(const JVal& m) {
         RefreshWellFilter();
     } else if (type == L"restart") Restart();
     else if (type == L"preconnect") Preconnect(m.str(L"text"));
+    else if (type == L"suggest") SendSuggestions(m.str(L"text"), m.num(L"seq"), m.boolean(L"fresh"));
+    else if (type == L"popup") {
+        g_w->popup[0] = m.num(L"x"); g_w->popup[1] = m.num(L"y"); g_w->popup[2] = m.num(L"w"); g_w->popup[3] = m.num(L"h");
+        Layout();
+    }
     else if (type == L"downloadAnswer") AnswerDownload((int)m.num(L"id"), m.boolean(L"keep"));
     else if (type == L"popupAllow") {
         std::wstring url = m.str(L"url"), site = m.str(L"site");
@@ -2578,7 +2605,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE) g_lastWin = self;
         if (LOWORD(wp) != WA_INACTIVE) DefaultOnActivate();
-        if (LOWORD(wp) != WA_INACTIVE) RunLater([] { if (!CanFocus()) return; if (g_w->focusChrome && g_w->chromeCtrl) g_w->chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); else FocusContent(); });
+        if (LOWORD(wp) != WA_INACTIVE && !(LOWORD(wp) == WA_CLICKACTIVE && ClickInViews(h)))
+            RunLater([] { if (!CanFocus()) return; if (g_w->focusChrome && g_w->chromeCtrl) g_w->chromeCtrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); else FocusContent(); });
         break;
     case WM_TIMER:
         if (wp == TIMER_SHOW) {
@@ -2851,7 +2879,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    for (auto& w : g_wins) { w->chrome.Reset(); w->chromeCtrl.Reset(); }
+    for (auto& win : g_wins) { win->chrome.Reset(); win->chromeCtrl.Reset(); }
     g_env.Reset();
     CoUninitialize();
     if (mutex) { ReleaseMutex(mutex); CloseHandle(mutex); }

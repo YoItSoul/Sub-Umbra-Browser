@@ -309,7 +309,7 @@ static void AccountDecorate(JVal& s) {
     s.set(L"acctShell", JVal::B(g_kidShell));
 }
 
-static void AccountMessage(const std::wstring& type, const JVal& m) {
+static void AccountMessage(const std::wstring& type, const JVal&) {
     auto reply = [](bool ok, const std::wstring& text) {
         JVal r = JVal::O(); r.set(L"type", JVal::S(L"kidResult")); r.set(L"ok", JVal::B(ok)); r.set(L"text", JVal::S(text)); Send(r);
     };

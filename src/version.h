@@ -1,6 +1,6 @@
 #pragma once
 #define UMBRA_VER_MAJOR 0
 #define UMBRA_VER_MINOR 1
-#define UMBRA_VER_PATCH 7
-#define UMBRA_VERSION_STR "0.1.7"
-#define UMBRA_VERSION_WSTR L"0.1.7"
+#define UMBRA_VER_PATCH 8
+#define UMBRA_VERSION_STR "0.1.8"
+#define UMBRA_VERSION_WSTR L"0.1.8"

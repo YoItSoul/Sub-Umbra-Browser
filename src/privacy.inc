@@ -40,10 +40,10 @@ static void HistPrune() {
         else ++it;
     }
 }
-static void HistDropPages() {
+static void HistDropPages(bool keepKept = false) {
     HistLoad();
     size_t before = g_hist.size();
-    std::erase_if(g_hist, [](const HistEntry& h) { return !h.ghost; });
+    std::erase_if(g_hist, [keepKept](const HistEntry& h) { return !h.ghost && !(keepKept && HostKept(HostOf(h.url))); });
     if (g_hist.size() != before) HistSave();
 }
 
@@ -109,6 +109,129 @@ static void HistTitle(const Tab* t) {
     int n = 0;
     for (auto it = g_hist.rbegin(); it != g_hist.rend() && n < 50; ++it, ++n)
         if (!it->ghost && it->url == t->url) { if (it->title != t->title) { it->title = t->title.substr(0, 300); g_histDirty = true; } return; }
+}
+
+struct SuggestCand { std::wstring url, title, key, keyLower, titleLower; double score = 0; bool bookmark = false; };
+static std::vector<SuggestCand> g_sugPages;
+
+static std::wstring SuggestKey(const std::wstring& url) {
+    std::wstring k = url;
+    size_t p = k.find(L"://");
+    if (p != std::wstring::npos) k.erase(0, p + 3);
+    if (StartsWith(Lower(k), L"www.")) k.erase(0, 4);
+    if (!k.empty() && k.back() == L'/') k.pop_back();
+    return k;
+}
+
+static void SuggestBookmarks(const JVal& list, std::unordered_map<std::wstring, SuggestCand>& out) {
+    if (list.t != JVal::Arr) return;
+    for (auto& n : list.a) {
+        if (n.str(L"type") == L"folder") { if (auto c = n.get(L"children")) SuggestBookmarks(*c, out); continue; }
+        std::wstring url = n.str(L"url");
+        if (url.empty()) continue;
+        std::wstring k = Lower(SuggestKey(url));
+        SuggestCand& c = out[k];
+        if (c.url.empty()) { c.url = url; c.key = SuggestKey(url); }
+        if (c.title.empty()) c.title = n.str(L"name");
+        c.score += 60; c.bookmark = true;
+    }
+}
+
+static int SuggestMatch(const std::wstring& q, const std::vector<std::wstring>& words, const SuggestCand& c) {
+    const std::wstring &k = c.keyLower, &t = c.titleLower;
+    if (StartsWith(k, q)) return 4;
+    auto wordStart = [](const std::wstring& s, const std::wstring& w) {
+        for (size_t p = s.find(w); p != std::wstring::npos; p = s.find(w, p + 1))
+            if (p == 0 || !iswalnum(s[p - 1])) return true;
+        return false;
+    };
+    if (q.find(L' ') == std::wstring::npos && wordStart(k, q)) return 2;
+    for (auto& w : words) if (!wordStart(t, w) && !wordStart(k, w)) return 0;
+    return words.empty() ? 0 : 1;
+}
+
+static void SuggestBuild() {
+    std::unordered_map<std::wstring, SuggestCand> all;
+    HistLoad();
+    const double now = (double)time(nullptr);
+    for (auto& h : g_hist) {
+        if (h.ghost || h.url.empty()) continue;
+        std::wstring k = Lower(SuggestKey(h.url));
+        SuggestCand& c = all[k];
+        if (c.url.empty()) { c.url = h.url; c.key = SuggestKey(h.url); }
+        if (!h.title.empty()) c.title = h.title;
+        c.score += 10 + 90 / (1 + std::max(0.0, now - h.t) / (3 * 86400.0));
+    }
+    SuggestBookmarks(g_bookmarks, all);
+    for (auto& site : KeepSites()) {
+        SuggestCand& c = all[site];
+        if (c.url.empty()) { c.url = L"https://" + site + L"/"; c.key = site; c.title = site; }
+        c.score += 20;
+    }
+    g_sugPages.clear();
+    g_sugPages.reserve(all.size());
+    for (auto& [k, c] : all) { c.keyLower = k; c.titleLower = Lower(c.title); g_sugPages.push_back(std::move(c)); }
+}
+
+static void SendSuggestions(const std::wstring& typed, double seq, bool fresh) {
+    JVal m = JVal::O(), items = JVal::A();
+    m.set(L"type", JVal::S(L"suggest")); m.set(L"seq", JVal::N(seq)); m.set(L"text", JVal::S(typed));
+    std::wstring q = Lower(Trim(typed));
+    if (q.empty() || q.size() > 200 || KidMode() || !g_settings.boolean(L"addressSuggest", true)) { m.set(L"items", items); Send(m); return; }
+    if (fresh || g_sugPages.empty()) SuggestBuild();
+
+    std::vector<std::wstring> words;
+    for (size_t i = 0; i < q.size();) {
+        size_t j = q.find(L' ', i);
+        if (j == std::wstring::npos) j = q.size();
+        if (j > i) words.push_back(q.substr(i, j - i));
+        i = j + 1;
+    }
+    const bool inlineOk = q.find(L' ') == std::wstring::npos;
+    std::unordered_map<std::wstring, std::pair<double, const SuggestCand*>> sites;
+    std::vector<std::pair<double, const SuggestCand*>> ranked;
+    for (auto& c : g_sugPages) {
+        int f = SuggestMatch(q, words, c);
+        if (!f) continue;
+        ranked.push_back({c.score * f, &c});
+        if (f == 4 && inlineOk) {
+            std::wstring done = q.find(L'/') == std::wstring::npos ? c.key.substr(0, c.key.find(L'/')) : c.key;
+            auto& s = sites[Lower(done)];
+            s.first += c.score;
+            if (!s.second || c.key.size() < s.second->key.size()) s.second = &c;
+        }
+    }
+    std::wstring inlineUrl;
+    if (!sites.empty()) {
+        auto best = std::max_element(sites.begin(), sites.end(), [](auto& a, auto& b) { return a.second.first < b.second.first; });
+        const SuggestCand* c = best->second.second;
+        std::wstring done = q.find(L'/') == std::wstring::npos ? c->key.substr(0, c->key.find(L'/')) : c->key;
+        inlineUrl = c->url;
+        if (done.size() < c->key.size()) {
+            size_t p = c->url.find(L"://");
+            size_t e = c->url.find_first_of(L"/?#", p == std::wstring::npos ? 0 : p + 3);
+            inlineUrl = c->url.substr(0, e) + L"/";
+        }
+        JVal in = JVal::O(); in.set(L"text", JVal::S(done)); in.set(L"url", JVal::S(inlineUrl));
+        m.set(L"inline", in);
+        JVal it = JVal::O(); it.set(L"url", JVal::S(inlineUrl));
+        const std::wstring frontKey = Lower(SuggestKey(inlineUrl));
+        auto front = std::find_if(g_sugPages.begin(), g_sugPages.end(), [&](const SuggestCand& p) { return p.keyLower == frontKey; });
+        it.set(L"title", JVal::S(front != g_sugPages.end() ? front->title : c->title));
+        if (front != g_sugPages.end() && front->bookmark) it.set(L"bookmark", JVal::B(true));
+        items.push(std::move(it));
+    }
+    std::sort(ranked.begin(), ranked.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    const std::wstring inlineKey = Lower(SuggestKey(inlineUrl));
+    for (auto& [score, c] : ranked) {
+        if (items.a.size() >= 6) break;
+        if (!inlineUrl.empty() && c->keyLower == inlineKey) continue;
+        JVal it = JVal::O(); it.set(L"url", JVal::S(c->url)); it.set(L"title", JVal::S(c->title));
+        if (c->bookmark) it.set(L"bookmark", JVal::B(true));
+        items.push(std::move(it));
+    }
+    m.set(L"items", items);
+    Send(m);
 }
 
 static void GhostTorBegin(); static void GhostTorEnd();
@@ -397,7 +520,7 @@ static void GhostTorEnd() {
 
 static void HistOnClose() {
     if (g_ghostStart > 0) GhostClosed();
-    if (!KidMode() && g_settings.boolean(L"wipeOnClose", true) && !HistLocked()) HistDropPages();
+    if (!KidMode() && g_settings.boolean(L"wipeOnClose", true) && !HistLocked()) HistDropPages(true);
     HistFlush();
 }
 static bool HistOnClearData() {

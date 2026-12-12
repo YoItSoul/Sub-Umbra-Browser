@@ -298,6 +298,14 @@ body.canstar #starbtn { display: grid; }
 body.haspw #keybtn { display: grid; }
 
 #omni:not(.focus):not(.empty) #addr { color: transparent; }
+#suggest { position: absolute; display: none; z-index: 60; padding: 5px; background: #1c1c22; border: 1px solid rgba(255,255,255,.09); border-radius: 10px; }
+#suggest.on { display: block; }
+#suggest .sg { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 7px; font-size: 13px; white-space: nowrap; }
+#suggest .sg .ic { width: 16px; flex: none; text-align: center; color: var(--fg3); font-size: 13px; }
+#suggest .sg .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+#suggest .sg .u { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg3); font-size: 12.5px; }
+#suggest .sg:hover { background: var(--hover); }
+#suggest .sg.on { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 #progress {
   position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; opacity: 0; transition: opacity .2s;
 }
@@ -531,6 +539,7 @@ a { color: var(--accent); text-decoration: none; }
 
 <div id="bmbar"></div>
 <div id="infobar"></div>
+<div id="suggest" role="listbox"></div>
 
 <div id="viewport"></div>
 
@@ -803,17 +812,107 @@ function renderToolbar() {
   } else pretty.textContent = t.url || "";
 }
 
-addr.addEventListener("focus", () => { omni.classList.add("focus"); requestAnimationFrame(() => addr.select()); });
-addr.addEventListener("blur", () => { omni.classList.remove("focus"); delete addr.dataset.dirty; renderToolbar(); });
-addr.addEventListener("mousedown", e => { if (document.activeElement !== addr) { e.preventDefault(); addr.focus(); } });
+let selectOnUp = false;
+addr.addEventListener("focus", () => { omni.classList.add("focus"); if (!selectOnUp) requestAnimationFrame(() => addr.select()); });
+addr.addEventListener("blur", () => { selectOnUp = false; hideSuggest(); sug.inline = null; sug.built = false; omni.classList.remove("focus"); delete addr.dataset.dirty; renderToolbar(); });
+addr.addEventListener("mousedown", e => { if (e.button === 0 && document.activeElement !== addr) selectOnUp = true; });
+addr.addEventListener("mouseup", () => {
+  if (!selectOnUp) return;
+  selectOnUp = false;
+  if (addr.selectionStart === addr.selectionEnd) addr.select();
+});
 let preTimer = 0;
 const preconnected = new Map();
-addr.addEventListener("input", () => {
+addr.addEventListener("input", e => {
   addr.dataset.dirty = "1"; omni.classList.toggle("empty", !addr.value);
   clearTimeout(preTimer);
   const text = addr.value.trim();
   if (text.length > 3 && state.settings.preconnect) preTimer = setTimeout(() => send({ type: "preconnect", text }), 300);
+  suggestTyped(!(e.inputType || "").startsWith("delete"));
 });
+
+const sugEl = $("#suggest");
+const sug = { seq: 0, typed: "", inline: null, items: [], sel: -1, complete: true, open: false };
+function suggestTyped(complete) {
+  sug.typed = addr.value; sug.complete = complete; sug.sel = -1;
+  if (!addr.value.trim() || isKid() || state.settings.addressSuggest === false) { hideSuggest(); return; }
+  if (complete) applyInline();
+  send({ type: "suggest", text: addr.value, seq: ++sug.seq, fresh: !sug.built });
+  sug.built = true;
+}
+function applyInline() {
+  const t = sug.typed, c = sug.inline?.text || "";
+  if (!sug.complete || !c || c.length <= t.length || !c.toLowerCase().startsWith(t.toLowerCase())) return false;
+  const v = addr.value, caretAtEnd = v === t && addr.selectionStart === t.length && addr.selectionEnd === t.length;
+  const completed = v.startsWith(t) && addr.selectionStart === t.length && addr.selectionEnd === v.length;
+  if (!caretAtEnd && !completed) return false;
+  addr.value = t + c.slice(t.length);
+  addr.setSelectionRange(t.length, addr.value.length);
+  return true;
+}
+function onSuggest(m) {
+  if (m.seq !== sug.seq || document.activeElement !== addr) return;
+  sug.inline = m.inline || null;
+  if (m.text === sug.typed) applyInline();
+  sug.items = m.items || [];
+  renderSuggest();
+}
+function plainTitle(t) {
+  if (!t || !t.includes("&")) return t || "";
+  const ta = document.createElement("textarea"); ta.innerHTML = t; return ta.value;
+}
+function searchLabel(q) {
+  const e = ENGINES.find(x => x[0] === state.settings.searchEngine);
+  return e && e[0] !== "custom" ? `Search ${e[1]} for \u201c${q}\u201d` : `Search for \u201c${q}\u201d`;
+}
+function renderSuggest() {
+  const q = sug.typed.trim();
+  sugEl.textContent = "";
+  if (!q || document.activeElement !== addr) { hideSuggest(); return; }
+  const rows = [...sug.items.map(i => ({ url: i.url, title: i.title, icon: i.bookmark ? "\uE734" : "\uE81C" })), { search: q, icon: "\uE721" }];
+  rows.forEach((r, i) => {
+    const row = el("div", "sg" + (i === sug.sel ? " on" : ""));
+    row.setAttribute("role", "option");
+    const ic = el("span", "ic", r.icon);
+    if (r.search) row.append(ic, el("span", "t", searchLabel(r.search)));
+    else {
+      let shown = r.url; try { const u = new URL(r.url); shown = (u.protocol === "http:" ? "http://" : "") + u.host.replace(/^www\./, "") + (u.pathname + u.search === "/" ? "" : u.pathname + u.search); } catch {}
+      try { shown = decodeURI(shown); } catch {}
+      const title = plainTitle(r.title), same = !title || title === r.url || title === shown;
+      row.append(ic, el("span", "t", same ? shown : title), el("span", "u", same ? "" : shown));
+    }
+    row.onmousedown = e => e.preventDefault();
+    row.onclick = e => goSuggest(r, e.ctrlKey);
+    row.onauxclick = e => { if (e.button === 1) goSuggest(r, true); };
+    sugEl.append(row);
+  });
+  sug.rows = rows;
+  const o = omni.getBoundingClientRect();
+  sugEl.style.left = o.left + "px"; sugEl.style.top = (o.bottom + 4) + "px"; sugEl.style.width = o.width + "px";
+  sugEl.classList.add("on"); sug.open = true;
+  const r = sugEl.getBoundingClientRect();
+  send({ type: "popup", x: Math.round(r.left), y: Math.round(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height) });
+}
+function hideSuggest() {
+  if (!sug.open) return;
+  sug.open = false; sug.sel = -1; sugEl.classList.remove("on"); sugEl.textContent = "";
+  send({ type: "popup", x: 0, y: 0, w: 0, h: 0 });
+}
+function goSuggest(r, newTab) {
+  const text = r.search || r.url;
+  if (newTab) send({ type: "newTab", url: text }); else send({ type: "navigate", text });
+  delete addr.dataset.dirty; hideSuggest(); addr.blur();
+}
+function moveSuggest(d) {
+  const n = sug.rows?.length || 0;
+  if (!sug.open || !n) return;
+  sug.sel = (sug.sel + 1 + d + n + 1) % (n + 1) - 1;
+  const r = sug.rows[sug.sel];
+  addr.value = !r ? sug.typed : r.search ? r.search : r.url;
+  addr.setSelectionRange(addr.value.length, addr.value.length);
+  if (!r) applyInline();
+  [...sugEl.children].forEach((c, i) => c.classList.toggle("on", i === sug.sel));
+}
 function preconnect(origin) {
   if (preconnected.has(origin)) return;
   const l = document.createElement("link"); l.rel = "preconnect"; l.href = origin;
@@ -821,12 +920,21 @@ function preconnect(origin) {
   setTimeout(() => { l.remove(); preconnected.delete(origin); }, 15000);
 }
 addr.addEventListener("keydown", e => {
-  if (e.key === "Enter") {
-    const text = addr.value.trim();
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (sug.open) { e.preventDefault(); moveSuggest(e.key === "ArrowDown" ? 1 : -1); }
+  } else if (e.key === "Enter") {
+    const row = sug.sel >= 0 && sug.rows?.[sug.sel];
+    const done = sug.inline && addr.selectionEnd === addr.value.length && addr.value.toLowerCase() === sug.inline.text.toLowerCase();
+    const text = row ? (row.search || row.url) : done ? sug.inline.url : addr.value.trim();
     if (!text) return;
-    send({ type: "navigate", text });
+    if (e.altKey) { e.preventDefault(); send({ type: "newTab", url: text }); }
+    else send({ type: "navigate", text });
     delete addr.dataset.dirty;
+    hideSuggest();
     addr.blur();
+  } else if (e.key === "Escape" && sug.open) {
+    e.stopPropagation();
+    addr.value = sug.typed; hideSuggest();
   } else if (e.key === "Escape") {
     delete addr.dataset.dirty; renderToolbar(); addr.blur(); send({ type: "focusContent" });
   }
@@ -886,6 +994,7 @@ const SCHEMA = [
   { title: "Browsing", items: [
     { type: "defbrowser", showIf: s => !s.kidMode },
     { key: "searchEngine", label: "Search engine", type: "select", options: ENGINES },
+    { key: "addressSuggest", label: "Suggest sites as you type", hint: "The address bar completes and lists pages from your history and bookmarks", type: "toggle" },
     { key: "customSearch", label: "Custom search URL", hint: "Use %s where the query goes", type: "text", col: true, placeholder: "https://example.com/search?q=%s", showIf: s => s.searchEngine === "custom" },
     { key: "startup", label: "On startup", type: "seg", col: true, options: [["restore", "Restore previous tabs"], ["newtab", "Open a new tab"]] },
     { key: "newTabUrl", label: "New tab page", hint: "Leave empty for the Umbra start page", type: "text", col: true, placeholder: "Umbra start page" },
@@ -2592,6 +2701,7 @@ host && host.addEventListener("message", e => {
       tabsEl.querySelector(`.tab[data-id="${m.id}"]`)?.classList.remove("detached");
       renderOrder();
       break;
+    case "suggest": onSuggest(m); break;
     case "focusAddress":
       addr.focus(); addr.select();
       break;

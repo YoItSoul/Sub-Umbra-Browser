@@ -11,8 +11,10 @@ set WV2=%ROOT%deps\webview2\build\native
 if not exist "%ROOT%bin" mkdir "%ROOT%bin"
 if not exist "%ROOT%obj" mkdir "%ROOT%obj"
 
-cl /nologo /O1 /MT /W3 /Fo"%ROOT%obj\\" "%ROOT%tools\b2sum.cpp" "%ROOT%deps\monocypher\monocypher.c" /Fe"%ROOT%obj\b2sum.exe" >nul || exit /b 1
-cl /nologo /O1 /MT /W3 /EHsc /std:c++20 /Fo"%ROOT%obj\\" "%ROOT%tools\umbra-sign.cpp" "%ROOT%deps\monocypher\monocypher.c" /Fe"%ROOT%obj\umbra-sign.exe" /link advapi32.lib >nul || exit /b 1
+cl /nologo /c /O1 /MT /W3 /WX /wd4244 /Fo"%ROOT%obj\monocypher-tools.obj" "%ROOT%deps\monocypher\monocypher.c" || exit /b 1
+cl /nologo /c /O1 /Gw /guard:cf /GL /Gy /MT /W3 /WX /wd4244 /DNDEBUG /Fo"%ROOT%obj\monocypher.obj" "%ROOT%deps\monocypher\monocypher.c" || exit /b 1
+cl /nologo /O1 /MT /W4 /WX /Fo"%ROOT%obj\\" "%ROOT%tools\b2sum.cpp" "%ROOT%obj\monocypher-tools.obj" /Fe"%ROOT%obj\b2sum.exe" || exit /b 1
+cl /nologo /O1 /MT /W4 /WX /EHsc /std:c++20 /Fo"%ROOT%obj\\" "%ROOT%tools\umbra-sign.cpp" "%ROOT%obj\monocypher-tools.obj" /Fe"%ROOT%obj\umbra-sign.exe" /link advapi32.lib || exit /b 1
 
 set WV2VER=1.0.4370.26
 set WV2B2=290892a77140cb9bb868d24f87d4f6f27d299199c042d7eab6dd90ba96cb146f8c0db942a99cccba1588c3f5fa94ead2ac4e89d831a95e806fd9a4dad8bd5b0f
@@ -26,13 +28,13 @@ if not exist "%WV2%\include\WebView2.h" (
 )
 
 if not exist "%ROOT%obj\pack" mkdir "%ROOT%obj\pack"
-cl /nologo /O1 /MT /W3 /EHsc /utf-8 /DUNICODE /D_UNICODE /Fo"%ROOT%obj\pack.obj" "%ROOT%tools\pack.cpp" /Fe"%ROOT%obj\pack.exe" /link cabinet.lib >nul || exit /b 1
+cl /nologo /O1 /MT /W4 /WX /EHsc /utf-8 /DUNICODE /D_UNICODE /Fo"%ROOT%obj\pack.obj" "%ROOT%tools\pack.cpp" /Fe"%ROOT%obj\pack.exe" /link cabinet.lib || exit /b 1
 for %%f in (shell newtab insecure vault) do "%ROOT%obj\pack.exe" "%ROOT%ui\%%f.html" "%ROOT%obj\pack\%%f.html.lz" || exit /b 1
 for %%f in (wordlist adhosts) do "%ROOT%obj\pack.exe" "%ROOT%data\%%f.txt" "%ROOT%obj\pack\%%f.txt.lz" || exit /b 1
 
 rc /nologo /fo "%ROOT%obj\app.res" "%ROOT%src\app.rc" || exit /b 1
-cl /nologo /std:c++20 /O1 /Gw /guard:cf /GL /Gy /EHsc /MT /W3 /permissive- /utf-8 /DUNICODE /D_UNICODE /DNDEBUG ^
-   /I"%WV2%\include" /Fo"%ROOT%obj\\" "%ROOT%src\main.cpp" "%ROOT%deps\monocypher\monocypher.c" "%ROOT%obj\app.res" ^
+cl /nologo /std:c++20 /O1 /Gw /guard:cf /GL /Gy /EHsc /MT /W4 /WX /permissive- /utf-8 /DUNICODE /D_UNICODE /DNDEBUG ^
+   /I"%WV2%\include" /Fo"%ROOT%obj\\" "%ROOT%src\main.cpp" "%ROOT%obj\monocypher.obj" "%ROOT%obj\app.res" ^
    /Fe"%ROOT%bin\Umbra.exe" ^
    /link /LTCG /OPT:REF /OPT:ICF /SUBSYSTEM:WINDOWS /guard:cf /CETCOMPAT /DEPENDENTLOADFLAG:0x800 ^
    /DEBUG /PDB:"%ROOT%obj\Umbra.pdb" /PDBALTPATH:Umbra.pdb ^
